@@ -193,6 +193,60 @@ final class HandshakeTests: XCTestCase {
         assertRefused(try GuardIdentity.decode(Data(#"{"name":"Guard One"}"#.utf8)), .malformedMessage)
     }
 
+    // MARK: The constructions, written out
+
+    /// Every construction rebuilt here from its description in docs/J2-architecture.md, with the
+    /// labels spelled out: a change to the wire format, a field or a label makes this test fail.
+    func testConstructionsAreTheDocumentedOnes() throws {
+        let phoneEphemeral = P256.KeyAgreement.PrivateKey(), stationEphemeral = P256.KeyAgreement.PrivateKey()
+        let helloBytes = hello(key: phoneEphemeral)
+        let body = HelloFields.encode(type: HelloFields.stationHelloType, ephemeralKey: stationEphemeral.publicKey,
+                                      random: Data(repeating: 2, count: 16), now: now)
+
+        // Hello: [version 1][type 1][ephemeral key 65][random 16][time in ms, big-endian 8].
+        XCTAssertEqual(helloBytes, Data([1, 1]) + phoneEphemeral.publicKey.x963Representation
+                       + Data(repeating: 1, count: 16) + Data(bigEndian: UInt64(1_800_000_000_000)))
+        XCTAssertEqual(body.prefix(2), Data([1, 2]))
+
+        // Transcript hash: SHA-256 over a label, the station's long-term key, the Hello, the StationHello body.
+        let transcript = Handshake.transcriptHash(stationKey: stationKey.publicKey, hello: helloBytes, stationHelloBody: body)
+        XCTAssertEqual(transcript, Data(SHA256.hash(data: Data("QRR1-TRANSCRIPT\u{0}".utf8)
+            + stationKey.publicKey.x963Representation + helloBytes + body)))
+
+        // What each side signs: its own label, then the transcript hash.
+        XCTAssertEqual(Handshake.stationSigningInput(transcript), Data("QRR1-HANDSHAKE-STATION\u{0}".utf8) + transcript)
+        XCTAssertEqual(Handshake.guardSigningInput(transcript), Data("QRR1-HANDSHAKE-GUARD\u{0}".utf8) + transcript)
+
+        // Session secrets: ECDH, then HKDF-SHA256 with the transcript hash as salt and one label per output.
+        let shared = try phoneEphemeral.sharedSecretFromKeyAgreement(with: stationEphemeral.publicKey)
+        func hkdf(_ label: String, _ byteCount: Int) -> Data {
+            bytes(shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: transcript, sharedInfo: Data(label.utf8),
+                                                 outputByteCount: byteCount))
+        }
+        let secrets = try Handshake.sessionSecrets(ourKey: phoneEphemeral, theirKey: stationEphemeral.publicKey,
+                                                   transcript: transcript)
+        XCTAssertEqual(bytes(secrets.phoneToStation), hkdf("QRR1 key phone to station", 32))
+        XCTAssertEqual(bytes(secrets.stationToPhone), hkdf("QRR1 key station to phone", 32))
+        // The comparison code: 8 bytes read as a big-endian number, modulo 1,000,000, with leading zeros.
+        let codeNumber = hkdf("QRR1 comparison code", 8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        XCTAssertEqual(secrets.comparisonCode, String(String(codeNumber % 1_000_000 + 1_000_000).dropFirst()))
+
+        // Pairing proof: HMAC-SHA256, keyed with the pairing secret, over a label, the transcript hash
+        // and the guard's public key.
+        let secret = Data(repeating: 9, count: 16)
+        let guardKey = P256.Signing.PrivateKey().publicKey.x963Representation
+        XCTAssertEqual(PairingProof.make(secret: secret, transcript: transcript, guardKey: guardKey),
+                       Data(HMAC<SHA256>.authenticationCode(
+                           for: Data("QRR1-PAIRING-PROOF\u{0}".utf8) + transcript + guardKey, using: SymmetricKey(data: secret))))
+
+        // A station message's signature covers a label, the transcript hash, the message number, the
+        // type, the time and the body.
+        XCTAssertEqual(StationMessage.signingInput(transcript: transcript, number: 5, kind: .scanChallenge,
+                                                   millis: 1_800_000_000_000, body: Data([7, 7])),
+                       Data("QRR1-STATION-MESSAGE\u{0}".utf8) + transcript + Data(bigEndian: UInt64(5)) + Data([3])
+                       + Data(bigEndian: UInt64(1_800_000_000_000)) + Data([7, 7]))
+    }
+
     // MARK: Labels
 
     /// Domain separation: every label is different, and no signed or MACed label is the start of another.

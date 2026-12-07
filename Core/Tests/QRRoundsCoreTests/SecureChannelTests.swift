@@ -138,6 +138,10 @@ final class SecureChannelTests: XCTestCase {
         var otherBody = plaintext
         otherBody[otherBody.count - 1] ^= 1
         assertRefused(try read(otherBody, number: 2), .badMessageSignature)
+        // The time too: 1 ms off is still inside the window, but no longer signed.
+        var otherTime = plaintext
+        otherTime[8] ^= 1
+        assertRefused(try read(otherTime, number: 2), .badMessageSignature)
     }
 
     func testStationMessageTimeWindow() throws {
@@ -160,6 +164,15 @@ final class SecureChannelTests: XCTestCase {
         var unknownType = approved
         unknownType[0] = 99
         assertRefused(try read(unknownType), .malformedMessage)
+        // "Approved" and "rejected" have no body: one byte more, even correctly signed, is refused.
+        for kind in [StationMessage.Kind.pairingApproved, .pairingRejected] {
+            let millis = Handshake.millis(now), body = Data([0])
+            let signature = try stationKey.signature(for: StationMessage.signingInput(
+                transcript: transcript, number: 0, kind: kind, millis: millis, body: body))
+            let plaintext = Data([kind.rawValue]) + Data(bigEndian: UInt64(bitPattern: millis))
+                + signature.rawRepresentation + body
+            assertRefused(try read(plaintext), .malformedMessage)
+        }
     }
 
     // MARK: Phone messages
