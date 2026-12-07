@@ -76,6 +76,46 @@ public struct PairedGuards: Equatable {
     }
 }
 
+/// Saved in the station's encrypted backup as the name and the public key (X9.63). Reading it back
+/// runs the same checks as `init`: the name rules, and a key that is a point on the curve.
+extension GuardRecord: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case name, publicKey
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let keyBytes = try container.decode(Data.self, forKey: .publicKey)
+        guard keyBytes.count == 65, let key = try? P256.Signing.PublicKey(x963Representation: keyBytes) else {
+            throw DecodingError.dataCorruptedError(forKey: .publicKey, in: container, debugDescription: "Invalid key")
+        }
+        try self.init(name: container.decode(String.self, forKey: .name), publicKey: key)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(id, forKey: .publicKey)
+    }
+}
+
+/// Saved as a list of records. Reading it back refuses a key listed twice.
+extension PairedGuards: Codable {
+    public init(from decoder: Decoder) throws {
+        let all = try decoder.singleValueContainer().decode([GuardRecord].self)
+        guard Set(all.map(\.id)).count == all.count else {
+            throw DecodingError.dataCorrupted(DecodingError.Context(
+                codingPath: decoder.codingPath, debugDescription: "A phone is listed twice"))
+        }
+        self.all = all
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(all)
+    }
+}
+
 public enum PairedGuardsError: Error, Equatable, Sendable, CustomStringConvertible {
     case invalidName
     case alreadyPaired
