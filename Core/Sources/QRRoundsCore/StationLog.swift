@@ -202,6 +202,18 @@ public struct StationLog: Codable, Equatable, Sendable {
         return count - entries.count
     }
 
+    /// Every guard the log names, once each, in the order they first appear: the paired ones and
+    /// the revoked ones whose entries are still there (they keep their rights of access and erasure).
+    public var guardRefs: [GuardRef] {
+        var seen = Set<Data>()
+        return entries.compactMap { entry in
+            guard let guardRef = entry.event.guardRef, seen.insert(guardRef.id).inserted else {
+                return nil
+            }
+            return guardRef
+        }
+    }
+
     /// The entries about one guard (right of access).
     public func entries(ofGuard id: Data) -> [LogEntry] {
         entries.filter { $0.event.guardRef?.id == id }
