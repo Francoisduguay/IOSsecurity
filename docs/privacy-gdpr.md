@@ -98,3 +98,81 @@ For the station code: the retention constant is **60 days** (`retentionDays = 60
 | The guard | Their own scans and the result (accepted / refused) on their phone |
 | The client site, the police, a court | Only an export of the entries concerned, on a legal request or in a dispute |
 | Anyone else (other guards, IT, us as developers) | Nothing |
+
+## 7. Consent screen (before the first GPS reading)
+
+Shown once, at the first scan, before iOS asks for location. The guard must press "I understand,
+continue" before the system pop-up appears. The same text stays available in Settings → Privacy in the app.
+The app is used by French guards, so the French text is the one shown; the English one is for the dossier.
+
+### Français (affiché dans l'app)
+
+> **Votre position pendant les rondes**
+>
+> Pour prouver qu'une ronde a bien été faite, QR Rounds enregistre, **à chaque scan d'un point de contrôle
+> et uniquement à ce moment-là** :
+>
+> - le point de contrôle scanné et l'heure du scan ;
+> - votre position GPS à cet instant.
+>
+> Votre position **n'est jamais suivie en continu**, ni en dehors d'un scan, ni en dehors de vos heures de travail.
+> L'app ne fonctionne pas en arrière-plan.
+>
+> Ces données sont envoyées, chiffrées, au poste de supervision (le Mac de votre superviseur) par le
+> Wi-Fi du site. Elles ne vont sur aucun serveur Internet. Seul votre superviseur les voit.
+> Elles sont effacées automatiquement après **60 jours**, sauf en cas de litige sur une ronde.
+>
+> Pourquoi : prouver le passage aux points de contrôle (intérêt légitime de l'employeur) et refuser les
+> faux scans. Votre position ne sert pas à contrôler vos pauses, votre vitesse ou votre temps de travail.
+>
+> Vos droits : accès, rectification, effacement, limitation et opposition. Contact : [nom / e-mail du DPO].
+> Vous pouvez aussi saisir la CNIL (cnil.fr).
+>
+> Vous pourrez refuser l'accès à la position dans la fenêtre suivante. Dans ce cas, les points de
+> contrôle sans zone restent utilisables ; ceux avec une zone seront refusés.
+>
+> [ J'ai compris, continuer ]   [ Pas maintenant ]
+
+### English (for the dossier)
+
+> **Your location during rounds**
+>
+> To prove a round was done, QR Rounds records, **at each checkpoint scan and only at that moment**:
+>
+> - the checkpoint scanned and the time of the scan;
+> - your GPS position at that moment.
+>
+> Your position is **never tracked continuously**, not between scans and not outside your working hours.
+> The app does not run in the background.
+>
+> This data is sent, encrypted, to the supervision station (your supervisor's Mac) over the site's Wi-Fi.
+> It goes to no internet server. Only your supervisor sees it. It is deleted automatically after
+> **60 days**, unless a round is disputed.
+>
+> Why: to prove checkpoint visits (the employer's legitimate interest) and to refuse fake scans. Your
+> position is not used to check your breaks, your speed or your working time.
+>
+> Your rights: access, correction, deletion, restriction and objection. Contact: [DPO name / e-mail].
+> You can also complain to the CNIL (cnil.fr).
+>
+> You can refuse location access in the next window. Checkpoints without a zone still work; checkpoints
+> with a zone will be refused.
+>
+> [ I understand, continue ]   [ Not now ]
+
+"Not now" closes the screen without asking iOS; the screen comes back at the next scan of a zoned checkpoint.
+
+## 8. iOS permission texts (Info.plist)
+
+Short, concrete, and each one says what for. Apple rejects vague texts, and so would a guard.
+
+| Info.plist key | Français (shown) | English |
+|---|---|---|
+| `NSCameraUsageDescription` | « La caméra sert uniquement à lire le QR code du point de contrôle. Aucune photo n'est enregistrée. » | "The camera is only used to read the checkpoint QR code. No photo is saved." |
+| `NSLocationWhenInUseUsageDescription` | « Votre position est lue une seule fois à chaque scan, pour prouver que vous êtes au point de contrôle. Jamais en continu. » | "Your position is read once per scan, to prove you are at the checkpoint. Never continuously." |
+| `NSFaceIDUsageDescription` | « Face ID confirme que c'est bien vous qui signez chaque scan. Votre visage ne quitte pas l'iPhone. » | "Face ID confirms it's really you signing each scan. Your face never leaves the iPhone." |
+| `NSLocalNetworkUsageDescription` | « Le réseau local sert à envoyer vos scans, chiffrés, au poste de supervision du site. » | "The local network is used to send your scans, encrypted, to the site's supervision station." |
+
+Also in Info.plist: `NSBonjourServices` = `_qrrounds._tcp` (needed for the local network prompt).
+No `NSLocationAlwaysAndWhenInUseUsageDescription` and no `UIBackgroundModes`: the app must not be able
+to ask for them.
