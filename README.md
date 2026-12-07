@@ -12,6 +12,7 @@ The Mac verifies everything and shows a live round log.
 | Project lead | |
 | Security architect | |
 | iOS developer | |
+| macOS developer | |
 | Red team (rotates each milestone) | |
 
 ## Repository layout
@@ -20,6 +21,7 @@ The Mac verifies everything and shows a live round log.
 |---|---|
 | `Core/` | Swift package with the security code shared by both apps, plus its unit tests |
 | `docs/` | Milestone documents (J1 scope and STRIDE, J2 architecture) |
+| `docs/prompts/` | Long prompts given to AI tools, kept word for word |
 | `PROMPT_LOG.md` | Every AI prompt we used, and who reviewed the result |
 | `Station-macOS/`, `Guard-iOS/` | The two apps (coming at J3) |
 
@@ -28,6 +30,13 @@ The Mac verifies everything and shows a live round log.
 - [x] Repository, team rules, prompt log
 - [x] First security feature: signed checkpoint QR codes, with unit tests
 - [x] Signed scan reports with replay protection (timestamp, nonce, counter) and the station's scan verifier, with unit tests
+- Build plan ([`docs/prompts/2026-12-07-build-plan.md`](docs/prompts/2026-12-07-build-plan.md)): every phase on the branch `feature/qr-rounds-mvp`, in one pull request
+  - [x] Phase 1: scan rules in Core (checkpoint serials and zones, checkpoint registry, one-time scan challenges, zone check, station check order), with unit tests
+  - [ ] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel)
+  - [ ] Phase 3: Mac app (station)
+  - [ ] Phase 4: iPhone app (guard)
+  - [ ] Phase 5: security dossier and demo
+  - [ ] Phase 6 (if time allows): attack lab
 - [ ] J1: scope and STRIDE table
 - [ ] J2: architecture diagram and crypto choices
 - [ ] J3: MVP running on the iPhone
@@ -41,7 +50,7 @@ cd Core
 swift test
 ```
 
-Expected result: `Executed 24 tests, with 0 failures`.
+Expected result: `Executed 98 tests, with 0 failures`.
 
 ## Team rules
 
