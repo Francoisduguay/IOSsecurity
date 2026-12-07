@@ -25,35 +25,46 @@ public struct GeoFix: Codable, Equatable, Sendable {
     }
 }
 
-/// What the phone says about one scan: "I scanned this checkpoint code, at this time, at this place".
+/// What the phone says about one scan: "I scanned this checkpoint code, at this time, at this place,
+/// in answer to this challenge from the station".
 ///
 /// Threats addressed (STRIDE):
 /// - tampering and repudiation: the report is signed with the guard's key (see `SignedScan`);
 /// - replay: `nonce`, `scannedAtMillis` and `counter` let the station refuse a scan sent twice
-///   (see `ReplayGuard`).
+///   (see `ReplayGuard`), and `challenge` ties the scan to one fresh, single-use challenge from the
+///   station (challenge-response, slide 18; see `ScanChallenges`).
 public struct ScanReport: Codable, Equatable, Sendable {
-    public static let currentVersion = 1
+    /// Version 2 added `challenge`. The station refuses every other version.
+    public static let currentVersion = 2
+    /// Size of `nonce`, in bytes.
+    public static let nonceSize = 16
 
     public let version: Int
     /// The QR code text exactly as scanned, so the station can check the station signature itself.
     public let checkpointCode: String
     /// The phone's clock, in milliseconds since 1970.
     public let scannedAtMillis: Int64
-    /// Nil if the phone had no GPS fix: the scan still counts, with a warning in the round log.
+    /// Nil if the phone had no GPS fix. At a checkpoint without a zone the scan still counts, with a
+    /// warning in the round log; at a checkpoint with a zone it is refused.
     public let location: GeoFix?
     /// 16 random bytes, different for every scan: two scans can never be identical.
     public let nonce: Data
     /// 1, 2, 3… per phone. A number that goes backwards is a replay; a gap is a scan that never arrived.
     public let counter: UInt64
+    /// The station's one-time challenge (16 bytes) that this scan answers. The guard's signature
+    /// covers it, so the scan only counts once, at this station, within 5 minutes of the challenge.
+    /// Nil only in a broken or forged report, which the station refuses.
+    public let challenge: Data?
 
     public init(version: Int = ScanReport.currentVersion, checkpointCode: String, scannedAtMillis: Int64,
-                location: GeoFix?, nonce: Data, counter: UInt64) {
+                location: GeoFix?, nonce: Data, counter: UInt64, challenge: Data?) {
         self.version = version
         self.checkpointCode = checkpointCode
         self.scannedAtMillis = scannedAtMillis
         self.location = location
         self.nonce = nonce
         self.counter = counter
+        self.challenge = challenge
     }
 
     /// `scannedAtMillis` as a date.
@@ -122,20 +133,25 @@ public struct ScanDraft: Sendable {
     /// The bytes the guard's key must sign: `"QRR1-SCAN\0" + reportBytes`.
     public var signingInput: Data { SignedScan.domain + reportBytes }
 
-    /// Checks the QR code, then builds the report.
+    /// Checks the station's challenge and the QR code, then builds the report.
     ///
-    /// The station signature is checked FIRST: the phone refuses a fake QR code before it asks the
-    /// guard for Face ID, so a guard is never asked to sign a scan of a fake checkpoint.
-    /// Throws `CheckpointCodeError` if the code is fake or not one of ours.
-    public static func make(checkpointCode: String, stationKey: P256.Signing.PublicKey,
+    /// Both checks come BEFORE the guard is asked for Face ID: the phone refuses a fake QR code (or a
+    /// challenge the station would refuse), so a guard is never asked to sign a scan that can't count.
+    /// Throws `ScanDraftError` for a bad challenge, `CheckpointCodeError` if the code is fake or not one of ours.
+    public static func make(checkpointCode: String, stationKey: P256.Signing.PublicKey, challenge: Data,
                             location: GeoFix?, counter: UInt64, now: Date = Date()) throws -> ScanDraft {
+        // The cheap check first.
+        guard challenge.count == ScanChallenges.size else {
+            throw ScanDraftError.invalidChallenge
+        }
         let checkpoint = try CheckpointCode.verify(checkpointCode, stationKey: stationKey)
         let report = ScanReport(
             checkpointCode: checkpointCode,
             scannedAtMillis: Int64((now.timeIntervalSince1970 * 1000).rounded()),
             location: location,
-            nonce: randomNonce(),
-            counter: counter
+            nonce: SecureRandom.bytes(ScanReport.nonceSize),
+            counter: counter,
+            challenge: challenge
         )
         return ScanDraft(checkpoint: checkpoint, report: report, reportBytes: try JSONEncoder().encode(report))
     }
@@ -144,9 +160,9 @@ public struct ScanDraft: Sendable {
     public func signed(with signer: some ScanSigner) throws -> SignedScan {
         SignedScan(report: reportBytes, signature: try signer.signature(for: signingInput))
     }
+}
 
-    /// 16 bytes from CryptoKit's secure random generator.
-    private static func randomNonce() -> Data {
-        SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
-    }
+public enum ScanDraftError: Error, Equatable, Sendable {
+    /// The station's challenge is not 16 bytes: the station would refuse the scan, so it is not signed.
+    case invalidChallenge
 }
