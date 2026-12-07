@@ -210,6 +210,12 @@ public struct StationController {
         append(.guardRenamed(GuardRef(renamed)))
     }
 
+    /// A guard's name: from the paired phones, else from the log (a revoked phone). Nil once the
+    /// guard's entries were deleted.
+    public func guardName(id: Data) -> String? {
+        link.guards.record(id: id)?.name ?? log.guardRefs.first { $0.id == id }?.name
+    }
+
     /// The guard's log entries (right of access).
     public func entries(ofGuard id: Data) -> [LogEntry] {
         log.entries(ofGuard: id)
