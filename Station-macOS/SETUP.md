@@ -19,7 +19,7 @@ cd Core
 swift test
 ```
 
-Expected: `Executed 232 tests, with 0 failures`. These tests have only run on Linux so far, with
+Expected: `Executed 257 tests, with 0 failures`. These tests have only run on Linux so far, with
 swift-crypto standing in for CryptoKit. This is the first run on Apple's CryptoKit. If one fails,
 stop and report it before going on.
 
