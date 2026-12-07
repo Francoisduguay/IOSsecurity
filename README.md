@@ -24,7 +24,7 @@ The Mac verifies everything and shows a live round log.
 | `docs/prompts/` | Long prompts given to AI tools, kept word for word |
 | `PROMPT_LOG.md` | Every AI prompt we used, and who reviewed the result |
 | `Station-macOS/` | The Mac app (station): its sources, a setup guide and the manual tests. **Never built yet**: see [`Station-macOS/README.md`](Station-macOS/README.md) |
-| `Guard-iOS/` | The iPhone app (guard), coming in phase 4 |
+| `Guard-iOS/` | The iPhone app (guard): its sources, a setup guide and the manual tests. **Never built yet**: see [`Guard-iOS/README.md`](Guard-iOS/README.md) |
 
 ## Progress
 
@@ -35,7 +35,7 @@ The Mac verifies everything and shows a live round log.
   - [x] Phase 1: scan rules in Core (checkpoint serials and zones, checkpoint registry, one-time scan challenges, zone check, station check order), with unit tests
   - [x] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel, phone and station state machines), with unit tests
   - [ ] Phase 3: Mac app (station). The station's logic is in Core, with unit tests (round log, rounds, alerts, evidence checks, encrypted backup). The app's SwiftUI code is written but **has never been built** (no Mac yet): build it with [`Station-macOS/SETUP.md`](Station-macOS/SETUP.md), then tick this box
-  - [ ] Phase 4: iPhone app (guard)
+  - [ ] Phase 4: iPhone app (guard). The phone's logic is in Core, with unit tests (pairing, reconnecting after any error, one scan at a time, fake codes refused before GPS and Face ID, the counter saved before a scan leaves). The app's code (Secure Enclave key with Face ID, Keychain, camera, GPS, network, screens) is written but **has never been built** (no Mac yet): build it with [`Guard-iOS/SETUP.md`](Guard-iOS/SETUP.md), run [`Guard-iOS/MANUAL-TESTS.md`](Guard-iOS/MANUAL-TESTS.md) on an iPhone, then tick this box
   - [ ] Phase 5: security dossier and demo
   - [ ] Phase 6 (if time allows): attack lab
 - [ ] J1: scope and STRIDE table
@@ -51,7 +51,7 @@ cd Core
 swift test
 ```
 
-Expected result: `Executed 232 tests, with 0 failures`.
+Expected result: `Executed 257 tests, with 0 failures`.
 
 ## Team rules
 
