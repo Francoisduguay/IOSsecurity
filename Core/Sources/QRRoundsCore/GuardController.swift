@@ -110,6 +110,9 @@ public struct GuardController {
     public static let retryDelays: [TimeInterval] = [2, 4, 8, 16, 30]
     /// Time to find the station and open the connection, before the handshake's own 10 seconds.
     public static let connectTimeout: TimeInterval = 15
+    /// Time for the station's answer once a scan has left. After it the connection is in doubt (it
+    /// can die without either side noticing): the phone closes it and connects again.
+    public static let answerTimeout: TimeInterval = 10
 
     public enum Status: Equatable {
         /// No station yet: scan the station's pairing code.
@@ -176,7 +179,11 @@ public struct GuardController {
     private struct PendingScan {
         let code: String
         let checkpoint: Checkpoint
-        var sent: Bool
+        /// When the signed scan left. Nil until then.
+        var sentAt: Date?
+        var sent: Bool {
+            sentAt != nil
+        }
     }
 
     /// `pairing` and `counter` as saved. A paired phone starts disconnected: call `connect()`.
@@ -325,6 +332,12 @@ public struct GuardController {
             let actions = current.tick()
             link = current
             commands += handle(actions)
+            // No answer to a scan: without this, "Scan checkpoint" would wait for good.
+            if let sentAt = pending?.sentAt, now().timeIntervalSince(sentAt) > Self.answerTimeout {
+                commands += ended("The station didn't answer the scan within 10 seconds, so the connection is in "
+                                  + "doubt. The phone will connect again.", linkError: .connectionLost,
+                                  closeConnection: true)
+            }
         }
         if case let .disconnected(retryAt?) = status, now() >= retryAt {
             commands += connect()
@@ -349,7 +362,7 @@ public struct GuardController {
             lastOutcome = .notSent(Self.sentence(forCode: error))
             return []
         }
-        pending = PendingScan(code: text, checkpoint: checkpoint, sent: false)
+        pending = PendingScan(code: text, checkpoint: checkpoint, sentAt: nil)
         status = .scanning(checkpoint: checkpoint.name)
         lastOutcome = nil
         return [.readPosition]
@@ -400,7 +413,8 @@ public struct GuardController {
         }
         link = current
         if actions.contains(where: { if case .send = $0 { return true } else { return false } }) {
-            pending?.sent = true
+            let sentAt = now()
+            pending?.sentAt = sentAt
         }
         return handle(actions)
     }
