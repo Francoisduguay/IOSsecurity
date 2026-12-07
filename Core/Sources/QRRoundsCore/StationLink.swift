@@ -21,10 +21,18 @@ public enum StationEvent: Equatable {
     /// The pairing code on screen was used by an attempt (whatever its result): show the new one
     /// from `pairingCode()`.
     case pairingCodeUsed
+    /// A pairing attempt failed, and why: a wrong, expired or used code, a phone already paired, a
+    /// bad signature, the supervisor rejected it or didn't answer in time, or the phone left.
+    /// Nothing was registered.
+    case pairingFailed(ConnectionID, LinkError)
     case guardPaired(GuardRecord)
     case guardConnected(GuardRecord)
-    /// A connected phone's connection ended, for any reason.
-    case guardDisconnected(GuardRecord)
+    /// A connected phone's connection ended, and why (`.connectionLost` if the phone left or the
+    /// network failed).
+    case guardDisconnected(GuardRecord, LinkError)
+    /// A connection was closed before any guard was identified on it: a failed handshake, an
+    /// unknown phone, a bad signature, too many connections.
+    case connectionRefused(ConnectionID, LinkError)
     /// A scan was checked: write it in the round log (`ScanVerdict` keeps the signed report).
     case scanChecked(GuardRecord, ScanVerdict)
 }
@@ -77,10 +85,11 @@ public struct StationLink {
         case connected(SecureChannel, GuardRecord)
     }
 
+    /// `lastCounters`: each paired phone's last accepted scan counter, from the station's backup.
     /// Throws `PairingCodeError.invalidServiceName` if the Bonjour name breaks the name rules.
     public init(stationKey: P256.Signing.PrivateKey, serviceName: String,
                 checkpoints: CheckpointRegistry = CheckpointRegistry(), guards: PairedGuards = PairedGuards(),
-                now: @escaping () -> Date = Date.init) throws {
+                lastCounters: [Data: UInt64] = [:], now: @escaping () -> Date = Date.init) throws {
         try PairingCode.validateServiceName(serviceName)
         self.stationKey = stationKey
         self.serviceName = serviceName
@@ -88,6 +97,7 @@ public struct StationLink {
         self.guards = guards
         self.now = now
         verifier = ScanVerifier(stationKey: stationKey.publicKey, now: now)
+        verifier.restore(lastCounters: lastCounters.filter { guards.record(id: $0.key) != nil })
     }
 
     public var stationPublicKey: P256.Signing.PublicKey {
@@ -106,9 +116,38 @@ public struct StationLink {
         }
     }
 
+    /// The highest scan counter accepted from each paired phone, for the station's backup.
+    public var lastCounters: [Data: UInt64] {
+        verifier.lastCounters.filter { guards.record(id: $0.key) != nil }
+    }
+
     /// The pairing code to show now: a new one after every pairing attempt, and every 5 minutes.
     public mutating func pairingCode() -> PairingCode {
         pairing.code(stationKey: stationKey.publicKey, serviceName: serviceName, now: now())
+    }
+
+    /// The supervisor closed the pairing screen: the code on it stops working at once.
+    public mutating func closePairing() {
+        pairing.cancel()
+    }
+
+    /// The text of a checkpoint's QR code, signed with the station's key.
+    /// Throws `CheckpointRegistryError.unknownCheckpoint`.
+    public func checkpointCode(for id: String) throws -> String {
+        try checkpoints.code(for: id, signingKey: stationKey)
+    }
+
+    /// Corrects a paired guard's name. The phone's open connection uses the new name at once.
+    /// Throws `PairedGuardsError.unknownGuard` or `.invalidName`.
+    @discardableResult
+    public mutating func renameGuard(id: Data, to name: String) throws -> GuardRecord {
+        let renamed = try guards.rename(id: id, to: name)
+        for (connection, session) in sessions {
+            if case let .connected(channel, record) = session.state, record.id == id {
+                sessions[connection]?.state = .connected(channel, renamed)
+            }
+        }
+        return renamed
     }
 
     /// A phone opened a connection.
@@ -117,7 +156,7 @@ public struct StationLink {
             return []
         }
         guard sessions.count < Self.maxConnections else {
-            return [.close(id, .tooManyConnections)]
+            return [.close(id, .tooManyConnections), .show(.connectionRefused(id, .tooManyConnections))]
         }
         sessions[id] = Session(state: .awaitingHello, openedAt: now())
         return []
@@ -128,7 +167,15 @@ public struct StationLink {
         guard let session = sessions.removeValue(forKey: id) else {
             return []
         }
-        return disconnectedEvent(session)
+        switch session.state {
+        case .awaitingHello, .awaitingIdentity:
+            // The phone left during the handshake: nothing to report.
+            return []
+        case .awaitingApproval:
+            return [.show(.pairingFailed(id, .connectionLost))]
+        case let .connected(_, record):
+            return [.show(.guardDisconnected(record, .connectionLost))]
+        }
     }
 
     /// Bytes received on a connection.
@@ -163,12 +210,13 @@ public struct StationLink {
             return close(id, LinkError.approvalTimeout)
         }
         do {
+            guard guards.record(id: record.id) == nil else {
+                throw LinkError.alreadyPaired
+            }
+            let actions = try startScanning(record, channel: channel, on: id, after: [.pairingApproved])
             // The guard's key is registered only now, after the supervisor's approval.
             try guards.add(record)
-            return try startScanning(record, channel: channel, on: id, after: [.pairingApproved])
-                + [.show(.guardPaired(record))]
-        } catch PairedGuardsError.alreadyPaired {
-            return close(id, LinkError.alreadyPaired)
+            return actions + [.show(.guardPaired(record))]
         } catch {
             return close(id, error)
         }
@@ -296,7 +344,7 @@ public struct StationLink {
             sessions[id]?.state = .awaitingApproval(channel, record, since: now())
             actions.append(.show(.pairingRequest(id, guardName: record.name, comparisonCode: comparisonCode)))
         } catch {
-            actions += close(id, error)
+            actions += close(id, error, pairing: true)
         }
         return actions
     }
@@ -342,18 +390,23 @@ public struct StationLink {
         return Frame.encode(try channel.seal(plaintext))
     }
 
-    private mutating func close(_ id: ConnectionID, _ error: Error) -> [StationAction] {
+    /// Closes a connection, and says what it was: a connected guard, a pairing attempt (`pairing`, or
+    /// waiting for approval), or a connection refused before any guard was identified.
+    private mutating func close(_ id: ConnectionID, _ error: Error, pairing: Bool = false) -> [StationAction] {
         guard let session = sessions.removeValue(forKey: id) else {
             return []
         }
-        return [.close(id, error as? LinkError ?? .malformedMessage)] + disconnectedEvent(session)
-    }
-
-    private func disconnectedEvent(_ session: Session) -> [StationAction] {
-        if case let .connected(_, record) = session.state {
-            return [.show(.guardDisconnected(record))]
+        let reason = error as? LinkError ?? .malformedMessage
+        let event: StationEvent
+        switch session.state {
+        case let .connected(_, record):
+            event = .guardDisconnected(record, reason)
+        case .awaitingApproval:
+            event = .pairingFailed(id, reason)
+        case .awaitingHello, .awaitingIdentity:
+            event = pairing ? .pairingFailed(id, reason) : .connectionRefused(id, reason)
         }
-        return []
+        return [.close(id, reason), .show(event)]
     }
 
     static func isAccepted(_ verdict: ScanVerdict) -> Bool {

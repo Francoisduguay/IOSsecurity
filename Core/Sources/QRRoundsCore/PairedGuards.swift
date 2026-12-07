@@ -38,7 +38,7 @@ public struct GuardRecord: Equatable {
 ///
 /// A phone is added only after the supervisor approves its pairing, and revoking it takes effect at
 /// once (see `StationLink.revoke`).
-public struct PairedGuards {
+public struct PairedGuards: Equatable {
     public private(set) var all: [GuardRecord] = []
 
     public init() {}
@@ -61,6 +61,18 @@ public struct PairedGuards {
             throw PairedGuardsError.unknownGuard
         }
         return all.remove(at: index)
+    }
+
+    /// Corrects a guard's name (the guard's right to rectification, see docs/privacy-gdpr.md). The key
+    /// stays the same. Throws `PairedGuardsError.unknownGuard` or `.invalidName`.
+    @discardableResult
+    public mutating func rename(id: Data, to name: String) throws -> GuardRecord {
+        guard let index = all.firstIndex(where: { $0.id == id }) else {
+            throw PairedGuardsError.unknownGuard
+        }
+        let renamed = try GuardRecord(name: name, publicKey: all[index].publicKey)
+        all[index] = renamed
+        return renamed
     }
 }
 

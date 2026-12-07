@@ -84,7 +84,7 @@ final class SecureLinkTests: XCTestCase {
 
         // 3. The guard walks out of Wi-Fi range, then comes back: a new handshake, no pairing.
         net.disconnect(first)
-        XCTAssertEqual(net.stationEvents.last, .guardDisconnected(record))
+        XCTAssertEqual(net.stationEvents.last, .guardDisconnected(record, .connectionLost))
         XCTAssertTrue(net.station.connectedGuards.isEmpty)
         let second = net.connect(try net.reconnectLink(guardOne))
         XCTAssertEqual(net.events(second), [.readyToScan])
@@ -209,7 +209,7 @@ final class SecureLinkTests: XCTestCase {
         XCTAssertEqual(net.stationClosed[intruder], .wrongPairingCode)
         XCTAssertTrue(net.pairingRequests.isEmpty)
         XCTAssertTrue(net.station.guards.all.isEmpty)
-        XCTAssertEqual(net.stationEvents, [.pairingCodeUsed])
+        XCTAssertEqual(net.stationEvents, [.pairingCodeUsed, .pairingFailed(intruder, .wrongPairingCode)])
         // The station shows a new code, and the old one is refused.
         XCTAssertNotEqual(net.station.pairingCode(), shown)
         let late = net.connect(try PhoneLink(pairingWith: shown, guardName: "Guard One", signer: guardOne,
@@ -385,7 +385,7 @@ final class SecureLinkTests: XCTestCase {
         let scanFrame = try XCTUnwrap(net.frames(on: first, toStation: true).last)
         net.inject(scanFrame, toStation: true, on: first)
         XCTAssertEqual(net.stationClosed[first], .replayedMessage)
-        XCTAssertEqual(net.stationEvents.last, .guardDisconnected(record))
+        XCTAssertEqual(net.stationEvents.last, .guardDisconnected(record, .replayedMessage))
         // The station checked the scan once only.
         XCTAssertEqual(net.stationEvents.filter { if case .scanChecked = $0 { return true }; return false }.count, 1)
 
@@ -421,7 +421,7 @@ final class SecureLinkTests: XCTestCase {
         var phone = try handMadePhone(on: &station, 1, signer: guardOne)
         _ = try phone.frame(try phone.identity())
         let anyScan = SignedScan(report: Data("{}".utf8), signature: Data(repeating: 1, count: 64))
-        XCTAssertEqual(station.received(try phone.frame(.scan(anyScan)), on: 1), [.close(1, .missingMessage)])
+        XCTAssertEqual(station.received(try phone.frame(.scan(anyScan)), on: 1), refused(1, .missingMessage))
     }
 
     /// One bit changed in transit, in either direction, is detected (AES-GCM): the connection closes.
@@ -459,7 +459,7 @@ final class SecureLinkTests: XCTestCase {
         let header = Data(bigEndian: UInt32(Frame.maxPayloadSize + 1))
         var station = try bareStation()
         XCTAssertEqual(station.connectionOpened(1), [])
-        XCTAssertEqual(station.received(header, on: 1), [.close(1, .frameTooLarge)])
+        XCTAssertEqual(station.received(header, on: 1), refused(1, .frameTooLarge))
         XCTAssertEqual(station.openConnections, 0)
 
         let net = try makeNetwork()
@@ -491,16 +491,16 @@ final class SecureLinkTests: XCTestCase {
         otherVersion[Frame.headerSize] = Handshake.version + 1
         var station = try bareStation()
         _ = station.connectionOpened(1)
-        XCTAssertEqual(station.received(otherVersion, on: 1), [.close(1, .unsupportedVersion)])
+        XCTAssertEqual(station.received(otherVersion, on: 1), refused(1, .unsupportedVersion))
         _ = station.connectionOpened(2)
-        XCTAssertEqual(station.received(Data([0, 0, 0, 0]), on: 2), [.close(2, .malformedMessage)])
+        XCTAssertEqual(station.received(Data([0, 0, 0, 0]), on: 2), refused(2, .malformedMessage))
         _ = station.connectionOpened(3)
         XCTAssertEqual(station.received(Frame.encode(Data(repeating: Handshake.version, count: 40)), on: 3),
-                       [.close(3, .malformedHandshake)])
+                       refused(3, .malformedHandshake))
         // The same hello, replayed 3 minutes later by someone who recorded it.
         clock.advance(by: 180)
         _ = station.connectionOpened(4)
-        XCTAssertEqual(station.received(hello, on: 4), [.close(4, .staleTimestamp)])
+        XCTAssertEqual(station.received(hello, on: 4), refused(4, .staleTimestamp))
     }
 
     /// A StationHello recorded and replayed 3 minutes later, or a station message held back 121
@@ -608,14 +608,14 @@ final class SecureLinkTests: XCTestCase {
 
         // A scan instead of the identity.
         var phone = try handMadePhone(on: &station, 1, signer: guardOne)
-        XCTAssertEqual(station.received(try phone.frame(.scan(anyScan)), on: 1), [.close(1, .unexpectedMessage)])
+        XCTAssertEqual(station.received(try phone.frame(.scan(anyScan)), on: 1), refused(1, .unexpectedMessage))
 
         // The identity again, once connected.
         phone = try handMadePhone(on: &station, 2, signer: guardOne)
         let identity = try phone.identity()
         XCTAssertEqual(station.received(try phone.frame(identity), on: 2).last, .show(.guardConnected(record)))
         XCTAssertEqual(station.received(try phone.frame(identity), on: 2),
-                       [.close(2, .unexpectedMessage), .show(.guardDisconnected(record))])
+                       [.close(2, .unexpectedMessage), .show(.guardDisconnected(record, .unexpectedMessage))])
 
         // Anything before the supervisor's answer.
         let guardTwo = SoftwareSigner()
@@ -628,7 +628,8 @@ final class SecureLinkTests: XCTestCase {
         }
         XCTAssertEqual(requestID, 3)
         XCTAssertEqual(name, "Guard Two")
-        XCTAssertEqual(station.received(try phone.frame(.scan(anyScan)), on: 3), [.close(3, .unexpectedMessage)])
+        XCTAssertEqual(station.received(try phone.frame(.scan(anyScan)), on: 3),
+                       [.close(3, .unexpectedMessage), .show(.pairingFailed(3, .unexpectedMessage))])
         XCTAssertEqual(station.guards.all, [record])
     }
 
@@ -650,7 +651,7 @@ final class SecureLinkTests: XCTestCase {
         clock.advance(by: Handshake.timeout)
         XCTAssertEqual(station.tick(), [])
         clock.advance(by: 1)
-        XCTAssertEqual(station.tick(), [.close(1, .handshakeTimeout), .close(2, .handshakeTimeout)])
+        XCTAssertEqual(station.tick(), refused(1, .handshakeTimeout) + refused(2, .handshakeTimeout))
         XCTAssertEqual(station.openConnections, 0)
 
         // Phone side: the station never answers.
@@ -693,14 +694,15 @@ final class SecureLinkTests: XCTestCase {
         for id in 1...StationLink.maxConnections {
             XCTAssertEqual(station.connectionOpened(id), [])
         }
-        XCTAssertEqual(station.connectionOpened(17), [.close(17, .tooManyConnections)])
+        XCTAssertEqual(station.connectionOpened(17), refused(17, .tooManyConnections))
         XCTAssertEqual(station.received(Data([0, 0, 0, 1, 0]), on: 17), [])
         XCTAssertEqual(station.openConnections, StationLink.maxConnections)
         XCTAssertEqual(station.connectionClosed(1), [])
         XCTAssertEqual(station.connectionOpened(18), [])
         // Idle connections are closed after 10 seconds, which frees the places.
         clock.advance(by: Handshake.timeout + 1)
-        XCTAssertEqual(station.tick().count, StationLink.maxConnections)
+        XCTAssertEqual(station.tick().filter { if case .close = $0 { return true }; return false }.count,
+                       StationLink.maxConnections)
         XCTAssertEqual(station.openConnections, 0)
     }
 
@@ -753,7 +755,7 @@ final class SecureLinkTests: XCTestCase {
         let id = try net.pair(guardOne)
         let record = try XCTUnwrap(net.station.guards.all.first)
         let actions = try net.station.revoke(guardID: record.id)
-        XCTAssertEqual(actions, [.close(id, .guardRevoked), .show(.guardDisconnected(record))])
+        XCTAssertEqual(actions, [.close(id, .guardRevoked), .show(.guardDisconnected(record, .guardRevoked))])
         net.apply(actions)
         XCTAssertTrue(net.station.guards.all.isEmpty)
         XCTAssertEqual(net.station.openConnections, 0)
