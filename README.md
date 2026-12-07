@@ -30,9 +30,9 @@ The Mac verifies everything and shows a live round log.
 - [x] Repository, team rules, prompt log
 - [x] First security feature: signed checkpoint QR codes, with unit tests
 - [x] Signed scan reports with replay protection (timestamp, nonce, counter) and the station's scan verifier, with unit tests
-- Build plan ([`docs/prompts/2026-12-07-build-plan.md`](docs/prompts/2026-12-07-build-plan.md)): every phase on the branch `feature/qr-rounds-mvp`, in one pull request
+- Build plan ([`docs/prompts/2026-12-07-build-plan.md`](docs/prompts/2026-12-07-build-plan.md)): one branch and one pull request per phase, from `main`
   - [x] Phase 1: scan rules in Core (checkpoint serials and zones, checkpoint registry, one-time scan challenges, zone check, station check order), with unit tests
-  - [ ] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel)
+  - [x] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel, phone and station state machines), with unit tests
   - [ ] Phase 3: Mac app (station)
   - [ ] Phase 4: iPhone app (guard)
   - [ ] Phase 5: security dossier and demo
@@ -50,7 +50,7 @@ cd Core
 swift test
 ```
 
-Expected result: `Executed 98 tests, with 0 failures`.
+Expected result: `Executed 187 tests, with 0 failures`.
 
 ## Team rules
 
