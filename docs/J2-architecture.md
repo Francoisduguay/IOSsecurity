@@ -2,7 +2,28 @@
 
 ## Diagram
 
-To do: iPhone ↔ Mac component diagram. The secure link's message diagram (pairing, then scans) is in [Secure link](#secure-link-phase-2) below.
+The components, and where they live. Everything in Core is unit-tested; the apps draw screens and move
+bytes. The secure link's message diagram (pairing, then scans) is in
+[Secure link](#secure-link-phase-2) below.
+
+```mermaid
+flowchart LR
+    subgraph Phone["Guard's iPhone app (phase 4)"]
+        PhoneLink["PhoneLink (Core)"]
+    end
+    subgraph Mac["Station Mac app (phase 3)"]
+        Screens["SwiftUI screens"] --> Model["StationModel"]
+        Model --> Controller["StationController (Core)"]
+        Controller --> Link["StationLink (Core): handshake, channel, pairing"]
+        Link --> Verifier["ScanVerifier (Core): the six checks"]
+        Controller --> Log["StationLog, Round, alerts (Core)"]
+        Model --> Server["StationServer: NWListener, Bonjour, peer-to-peer"]
+        Model --> Keys["StationKeys: Keychain, this device only"]
+        Model --> Store["BackupStore (Core): AES-256-GCM file"]
+        Model --> Notifier["Notifier: notifications, generic text"]
+    end
+    PhoneLink <-->|"TCP on the local network, encrypted frames"| Server
+```
 
 ## Crypto choices
 
@@ -18,6 +39,9 @@ To do: iPhone ↔ Mac component diagram. The secure link's message diagram (pair
 | Nonce + timestamp + counter | Replay of a recorded scan | Timestamp: a recording only works for ±120 s. Nonce: the same scan can't be accepted twice in that window. Counter: old scans are refused for good, and gaps show scans that never arrived. One memory per phone | Done (`ReplayGuard.swift`) |
 | One-time challenge per scan (challenge-response, slide 18): the station sends each phone 16 random bytes, and the guard signs them inside the scan report | Replay of a recorded scan; a scan prepared in advance; a scan made while not connected to the station | The known challenge-response pattern of slide 18, using the guard's existing scan signature: no new crypto. One outstanding challenge per phone (a new one cancels the old one), valid 5 minutes, single use. It is used up as soon as a correctly signed scan presents it, even if a later check refuses the scan, but a scan with a bad signature can't use it up. A challenge is not a secret (useless without the guard's key), so a plain lookup is fine | Done in Core (`ScanChallenges.swift`, `ScanVerifier.swift` check 3). Sent over the secure link: the first one when the phone connects, then one with every scan result (`StationLink.swift`) |
 | Checkpoint serial (8 random bytes, hex) and optional zone (center, radius 5 to 5000 m) inside the station-signed QR payload, and a station-side checkpoint registry | An old printed or photographed code after a regeneration; a deleted checkpoint; a photo of the code scanned somewhere else (spoofing) | Serial and zone are covered by the station's ECDSA signature, so nobody can edit them. The station only accepts checkpoints in its registry with their current serial. Zone check: haversine distance ≤ radius + min(GPS accuracy, 50 m), with 1 mm of slack for rounding; no GPS position at a checkpoint with a zone → refused (fail secure); accuracy worse than 100 m → accepted with a warning. Names and zones are validated when created and when read from a QR code | Done in Core (`Checkpoint.swift`, `CheckpointRegistry.swift`, `GeoDistance.swift`, `ScanVerifier.swift` checks 5 and 6) |
+| Station backup: one file, AES-256-GCM with a random 96-bit nonce for every save, the header (`QRR1-BACKUP` label and version) as additional authenticated data; 256-bit key from CryptoKit, in the data protection keychain | The saved log, paired phones and checkpoints read or changed on the Mac (tampering, information disclosure); deleting it to erase the log (repudiation) | CryptoKit's AES-GCM, no new construction. Random nonces (NIST SP 800-38D, section 8.2.2) because the same key encrypts every save, across launches, and a counter would have to be stored safely; with random nonces one key may encrypt up to 2^32 files (section 8.3), and the station saves at most about once a second. The header in the additional data means a file of another kind or version can't pass for this one. Order when reading: size, label, version, tag, then the contents' own checks. A file that can't be read is never overwritten | Done in Core (`BackupFile.swift`, `StationBackup.swift`), tested; the Keychain part is in the app (never built yet) |
+| Station keys (P-256 signing key, AES-256 backup key) in the data protection keychain: `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronizable | Keys copied with the Mac's files or its backups, or synced to iCloud | "This device only" keeps them out of backups and off other Macs. New keys only on the very first launch (no keys and no backup file): otherwise the station stops and says why, rather than making keys silently, which would cut off every phone | Written (`Station-macOS/AppSources/KeychainStore.swift`), never built |
+| Key fingerprint: SHA-256 of the public key (X9.63), first 16 bytes in hex, in groups of 4 | Comparing two keys by eye: the station's on the phone, a phone's on the station | The usual form (like SSH and Signal). 128 bits are far beyond a search for another key with the same fingerprint. The short form (the first 4 hex digits) only names the Bonjour service; it is not a security check: the handshake checks the whole key | Done in Core (`KeyFingerprint.swift`) |
 | Random values (nonces, challenges, serials) only from CryptoKit's secure generator | Predictable values (slide 9: non-cryptographic randomness) | One small helper, so there is one place to review | Done (`SecureRandom.swift`) |
 
 ## Station checks, in order
@@ -136,3 +160,77 @@ Cheap checks come before expensive ones (signatures), so a stranger can't make e
 - **Clocks** must be within 2 minutes of each other.
 - **Memory:** Swift doesn't promise to wipe a key from memory when it is dropped. Ephemeral keys are not
   stored after the handshake, but their bytes may stay in memory until reused.
+
+## Station app (phase 3)
+
+> The Mac app's code has never been built: it was written without a Mac. `Station-macOS/SETUP.md`
+> creates the Xcode project. Everything in this section that is in Core is unit-tested.
+
+### Components
+
+| Component | Where | Role |
+|---|---|---|
+| `StationController` | Core | The whole station without screens or network: the link, the round log, the current round, the alerts, the pairings waiting for approval, and the backup's contents. Every network event and every click goes through it; it returns the bytes to send and the connections to close |
+| `StationLog`, `Round`, `StationAlert`, `ScanEvidence` | Core | The log (numbered entries, the reason of every refusal, the evidence of every accepted scan), rounds (checkpoints and a time limit), alerts, and checking the evidence again |
+| `StationBackup`, `BackupFile`, `BackupStore` | Core | What is saved, how it is encrypted, and the file (never overwritten when unreadable) |
+| `StationModel` | App | Starts the station (keys, then backup, then network) or shows why it can't; runs every controller call and does what it returns |
+| `StationServer` | App, Network | `NWListener` advertising `_qrrounds._tcp` with peer-to-peer Wi-Fi, and one `NWConnection` per phone. Moves bytes only |
+| `StationKeys`, `KeychainStore` | App, Security | The two keys in the data protection keychain |
+| `Notifier` | App, UserNotifications | macOS notifications for alerts, with generic text |
+| `QRCodeImage`, `CheckpointsPDF` | App, CoreImage, SwiftUI, Core Graphics | QR codes on screen and the PDF to print |
+
+### What happens on each event, in order
+
+1. **Bytes from a phone** (or a connection opened or closed): the server gives them to the controller,
+   which runs the secure link's checks (frame, message number, decryption, type, then the six checks of
+   `ScanVerifier` for a scan) and updates the log, the round and the alerts.
+2. **If a scan was accepted**, the backup is saved **before** anything is sent: a scan the phone shows as
+   accepted is already on disk, with its evidence. If that save fails, nothing is sent: the connections
+   are closed instead (`NetworkCommand.withoutAnswers`), the phone reconnects and the guard scans again.
+3. The commands run: send, or close (a closed connection first sends what is queued, and is cut after 2 s).
+4. New alerts become notifications: at most one per kind of alert per minute, with generic text.
+5. **Every second:** time limits (handshake 10 s, approval 2 min, the round), the count of refused
+   connections, the retention once a day, then a save if anything changed.
+6. **The supervisor's actions** (approve, reject, revoke, rename, checkpoints, rounds): the controller,
+   then a save, then the commands. An approved phone is on disk before it is told it is paired.
+
+### Startup (fail secure)
+
+1. The keys: both are read. New ones are made only if there are no keys **and** no backup file (the very
+   first launch). Only one key, or keys without a backup file, or a backup without keys: the station stops
+   and says why.
+2. The backup: size (256 MiB at most), label, version, decryption (AES-GCM tag), then the contents' own
+   checks (log numbers rising and never reused, guard keys valid and unique, checkpoint IDs unique and
+   below the next number). Any failure: the station stops, says why, and never overwrites the file.
+3. The controller starts from the backup, logs "Station started", deletes the entries older than 60
+   days, and the backup is saved.
+4. The listener starts. Listening needs no permission; advertising the Bonjour service needs local
+   network access (Apple TN3179): `NSLocalNetworkUsageDescription` and `NSBonjourServices`.
+
+From the problem screen, the supervisor can choose "Start a new, empty station". The old file is kept
+under another name. With missing keys, new keys are made, and every phone must pair again.
+
+### Limits
+
+| Limit | Value | Where |
+|---|---|---|
+| Refused connections written to the log | 5 a minute; the rest counted in one line | `StationController.refusalsLoggedPerMinute` |
+| Notifications | 1 per kind of alert a minute (all alerts stay in the app) | `StationController.notificationInterval` |
+| Alerts kept in the app | 100, newest first (all are in the log) | `StationController.maxAlerts` |
+| Log retention | 60 days, applied at launch and every day (docs/privacy-gdpr.md) | `StationLog.retentionDays` |
+| Backup file read | 256 MiB at most | `BackupFile.maxFileSize` |
+| Round time limit | 1 minute to 24 hours | `Round.durationRange` |
+| A typed number (zone) | Digits, one point or comma, a sign; 20 characters at most | `CheckpointZone.init(latitudeText:longitudeText:radiusText:)` |
+
+### Known limits
+
+- **Never built.** The Mac app has not been compiled or run; `Station-macOS/SETUP.md` has a first-build
+  checklist, and `Station-macOS/MANUAL-TESTS.md` the tests to run.
+- **Each save rewrites the whole file.** Fine for one site and 60 days of entries. A paired phone that
+  sends a flood of accepted scans makes the station save once per scan; the supervisor can revoke it.
+- **Up to one second of other events** (connections, refused scans) can be lost if the Mac crashes. Accepted
+  scans and the supervisor's actions are saved before their answers.
+- **Alerts are not saved**; the log, which has every one of them, is.
+- **The station's own lines are not signed.** A scan's evidence is (by the guard's phone), but the times
+  and refusals the station writes are only as trustworthy as the Mac.
+- **Times are the Mac's clock.**
