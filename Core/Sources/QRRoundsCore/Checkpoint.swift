@@ -59,16 +59,16 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         SecureRandom.bytes(serialByteCount).hexEncodedString()
     }
 
-    /// The name rules. Public so the station's screen can check a name while the supervisor types it.
+    /// The name rules (see `NameRules`). Public so the station's screen can check a name while the
+    /// supervisor types it.
     public static func validateName(_ name: String) throws {
-        // Bytes first: cheap, and it bounds the work done by the checks after it.
-        guard name.utf8.count <= maxNameBytes,
-              (1...maxNameLength).contains(name.count),
-              name.contains(where: { !$0.isWhitespace }) else {
+        switch NameRules.problem(in: name, maxCharacters: maxNameLength, maxBytes: maxNameBytes) {
+        case .length?:
             throw CheckpointError.nameLength
-        }
-        guard !name.unicodeScalars.contains(where: isControlOrInvisible) else {
+        case .characters?:
             throw CheckpointError.nameCharacters
+        case nil:
+            return
         }
     }
 
@@ -81,18 +81,6 @@ public struct Checkpoint: Codable, Equatable, Sendable {
     static func validateSerial(_ serial: String) throws {
         guard serial.utf8.count == serialByteCount * 2, serial.utf8.allSatisfy(isLowercaseHexByte) else {
             throw CheckpointError.invalidSerial
-        }
-    }
-
-    /// Control characters (Unicode category Cc: newline, tab, NUL…), invisible formatting characters
-    /// (Cf: right-to-left override, zero-width space…) and line or paragraph separators (Zl, Zp).
-    /// They could break a line of the round log, or make one name look like another.
-    private static func isControlOrInvisible(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.properties.generalCategory {
-        case .control, .format, .lineSeparator, .paragraphSeparator:
-            return true
-        default:
-            return false
         }
     }
 
