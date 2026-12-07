@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  QR Rounds Guard: the permission texts, in one place. Xcode merges this file with the keys it generates
+  (Guard-iOS/SETUP.md, "Info.plist File"). The texts are the ones in docs/privacy-gdpr.md, section 8,
+  word for word: change them there and here together.
+  On purpose, there is NO NSLocationAlwaysAndWhenInUseUsageDescription and NO UIBackgroundModes: the app
+  can't ask for the position in the background, and doesn't run there.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>La caméra sert uniquement à lire le QR code du point de contrôle. Aucune photo n'est enregistrée.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Votre position est lue une seule fois à chaque scan, pour prouver que vous êtes au point de contrôle. Jamais en continu.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID confirme que c'est bien vous qui signez chaque scan. Votre visage ne quitte pas l'iPhone.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Le réseau local sert à envoyer vos scans, chiffrés, au poste de supervision du site.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_qrrounds._tcp</string>
+	</array>
+</dict>
+</plist>
