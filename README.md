@@ -12,7 +12,6 @@ The Mac verifies everything and shows a live round log.
 | Project lead | Jesy Crouvisier |
 | Security architect | Francois Duguay, Maria Khvatova |
 | iOS developer | Yahya Hijazi |
-| macOS developer | |
 | Red team (rotates each milestone) | Soyer Sunny |
 
 ## Repository layout
