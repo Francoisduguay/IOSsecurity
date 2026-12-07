@@ -550,6 +550,23 @@ final class SecureLinkTests: XCTestCase {
         return (phone, station)
     }
 
+    /// `identitySent` turns true once the station's hello is checked and the guard's identity goes
+    /// out, and false again when the link fails: the guard's app reads a close after that point as
+    /// the station refusing the phone (`GuardController`).
+    func testIdentitySentOnlyAfterTheStationsHello() throws {
+        var phone = try PhoneLink(connectingTo: P256.Signing.PrivateKey().publicKey, guardName: "Guard One",
+                                  signer: guardOne, now: { [clock] in clock.now })
+        XCTAssertFalse(phone.identitySent)
+        XCTAssertEqual(phone.start().count, 1)
+        XCTAssertFalse(phone.identitySent, "only the hello went out")
+        for pairing in [false, true] {
+            var (linked, _) = try phoneOnHandMadeStation(pairing: pairing)
+            XCTAssertTrue(linked.identitySent)
+            XCTAssertEqual(linked.receive(Data(repeating: 0xFF, count: 8)), [.close(.frameTooLarge)])
+            XCTAssertFalse(linked.identitySent, "closed")
+        }
+    }
+
     /// A station message that decrypts, but isn't signed with the pinned station key, is refused:
     /// the session keys alone are not enough to speak for the station.
     func testStationMessageSignedWithAnotherKeyIsRefused() throws {
