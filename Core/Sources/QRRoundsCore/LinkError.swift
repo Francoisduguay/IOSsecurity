@@ -2,7 +2,7 @@ import Foundation
 
 /// Why a connection between a phone and the station was closed. Any of these closes the connection
 /// at once (fail secure): a suspicious session is never "repaired".
-public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
+public enum LinkError: Error, Equatable, Sendable, CaseIterable, CustomStringConvertible {
     // Frames
     /// A frame announced more than 64 KiB.
     case frameTooLarge
@@ -50,6 +50,18 @@ public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
     case pairingCodeExpired
     /// The pairing code was already used by an earlier attempt.
     case pairingCodeUsed
+    /// The supervisor pressed Reject.
+    case pairingRejected
+    /// The supervisor did not approve the pairing within 2 minutes.
+    case approvalTimeout
+
+    // Station
+    /// The station already has its maximum number of connections open.
+    case tooManyConnections
+    /// The same phone opened a newer connection.
+    case replacedByNewConnection
+    /// The supervisor revoked this phone.
+    case guardRevoked
 
     /// One sentence for the screen and the station's log.
     public var description: String {
@@ -94,6 +106,16 @@ public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
             return "Refused: the pairing code had expired (5 minutes). Show a new one."
         case .pairingCodeUsed:
             return "Refused: the pairing code was already used (a code works once). Show a new one."
+        case .pairingRejected:
+            return "The supervisor rejected the pairing."
+        case .approvalTimeout:
+            return "Closed: the supervisor did not approve the pairing within 2 minutes."
+        case .tooManyConnections:
+            return "Refused: the station has too many connections open."
+        case .replacedByNewConnection:
+            return "Closed: the same phone connected again."
+        case .guardRevoked:
+            return "Closed: the supervisor revoked this phone."
         }
     }
 }
