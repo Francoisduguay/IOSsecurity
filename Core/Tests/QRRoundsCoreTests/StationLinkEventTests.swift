@@ -120,13 +120,23 @@ final class StationLinkEventTests: XCTestCase {
         net.apply(try net.station.revoke(guardID: guardTwo.publicKey.x963Representation))
         XCTAssertEqual(net.station.lastCounters, [guardOne.publicKey.x963Representation: 5])
 
-        // A restart: the same key, the saved state.
-        let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
+        // A restart: the same key, the saved state, plus a counter for a phone that is not paired.
+        let stranger = SoftwareSigner()
         let restarted = try StationLink(stationKey: net.stationKey, serviceName: "QR Rounds station",
                                         checkpoints: net.station.checkpoints, guards: net.station.guards,
-                                        lastCounters: [guardOne.publicKey.x963Representation: 5, stranger: 3],
+                                        lastCounters: [guardOne.publicKey.x963Representation: 5,
+                                                       stranger.publicKey.x963Representation: 3],
                                         now: { [clock] in clock.now })
         XCTAssertEqual(restarted.lastCounters, [guardOne.publicKey.x963Representation: 5])
+        net.station = restarted
+        // The unpaired phone's counter was not restored: once paired, its first scan counts.
+        let strangerID = try net.pair(stranger, name: "Guard Three")
+        try net.scan(on: strangerID, gate, signer: stranger, counter: 1)
+        XCTAssertEqual(net.lastResult(strangerID)?.accepted, true)
+        // The paired phone's counter was: an old number is refused.
+        let again = net.connect(try net.reconnectLink(guardOne))
+        try net.scan(on: again, gate, signer: guardOne, counter: 5)
+        XCTAssertEqual(net.lastResult(again)?.message, ScanRejection.counterRollback.description)
     }
 
     func testCheckpointCodeIsSignedByTheStation() throws {
