@@ -6,15 +6,18 @@ import QRRoundsCore
 final class ScanReportTests: XCTestCase {
     private let stationKey = P256.Signing.PrivateKey()
     private let phone = SoftwareSigner()
-    private let entrance = Checkpoint(id: "CP-01", name: "Main entrance")
+    /// A made-up checkpoint, without a zone.
+    private func entrance() throws -> Checkpoint {
+        try Checkpoint(id: "CP-01", name: "Main entrance", serial: "0123456789abcdef")
+    }
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     /// The draft holds the code exactly as scanned, 16 random bytes, and signs "QRR1-SCAN\0" + report.
     func testDraftIsBuiltAndSigned() throws {
-        let code = try CheckpointCode.make(for: entrance, signingKey: stationKey)
+        let code = try CheckpointCode.make(for: try entrance(), signingKey: stationKey)
         let draft = try ScanDraft.make(checkpointCode: code, stationKey: stationKey.publicKey,
                                        location: nil, counter: 1, now: now)
-        XCTAssertEqual(draft.checkpoint, entrance)
+        XCTAssertEqual(draft.checkpoint, try entrance())
         XCTAssertEqual(draft.report.version, 1)
         XCTAssertEqual(draft.report.checkpointCode, code)
         XCTAssertEqual(draft.report.scannedAtMillis, 1_800_000_000_000)
@@ -33,7 +36,7 @@ final class ScanReportTests: XCTestCase {
     /// Spoofing: the phone refuses a fake QR code before it asks for Face ID (no draft, so nothing to sign).
     func testPhoneRefusesFakeCheckpointBeforeSigning() throws {
         let fakeStationKey = P256.Signing.PrivateKey()
-        let fakeCode = try CheckpointCode.make(for: entrance, signingKey: fakeStationKey)
+        let fakeCode = try CheckpointCode.make(for: try entrance(), signingKey: fakeStationKey)
         XCTAssertThrowsError(try ScanDraft.make(checkpointCode: fakeCode, stationKey: stationKey.publicKey,
                                                 location: nil, counter: 1, now: now)) { error in
             XCTAssertEqual(error as? CheckpointCodeError, .invalidSignature)

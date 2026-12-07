@@ -1,25 +1,15 @@
 import Foundation
 import CryptoKit
 
-/// A place the guard must visit during a round.
-public struct Checkpoint: Codable, Equatable, Sendable {
-    public let id: String
-    public let name: String
-
-    public init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-}
-
 /// The text of a checkpoint QR code, signed by the station (the supervisor's Mac).
 ///
 /// Format: `QRR1C.<payload>.<signature>`, both parts in Base64URL.
-/// - payload: the checkpoint, as JSON
+/// - payload: the checkpoint (ID, name, serial, optional zone), as JSON
 /// - signature: ECDSA P-256 over `"QRR1-CHECKPOINT\0" + payload`, made with the station's private key
 ///
 /// Threat addressed (STRIDE, spoofing): a QR code printed by someone else, or by a fake Mac,
-/// is refused because it does not carry a valid signature from our station.
+/// is refused because it does not carry a valid signature from our station. The serial and the
+/// zone are inside the signed payload, so nobody can edit them either.
 public enum CheckpointCode {
     public static let prefix = "QRR1C."
 
@@ -52,11 +42,15 @@ public enum CheckpointCode {
               stationKey.isValidSignature(signature, for: domain + payload) else {
             throw CheckpointCodeError.invalidSignature
         }
-        // Only now that the bytes are known to be authentic do we parse them.
-        guard let checkpoint = try? JSONDecoder().decode(Checkpoint.self, from: payload) else {
+        // Only now that the bytes are known to be authentic do we parse them, with the same checks
+        // as when the station made the checkpoint (see `Checkpoint`).
+        do {
+            return try JSONDecoder().decode(Checkpoint.self, from: payload)
+        } catch is CheckpointError {
+            throw CheckpointCodeError.invalidCheckpoint
+        } catch {
             throw CheckpointCodeError.notACheckpointCode
         }
-        return checkpoint
     }
 }
 
@@ -65,4 +59,6 @@ public enum CheckpointCodeError: Error, Equatable {
     case notACheckpointCode
     /// Right format, wrong signature: a fake or modified QR code.
     case invalidSignature
+    /// Signed by the station, but a field breaks the checkpoint rules (a bug at the station): refused anyway.
+    case invalidCheckpoint
 }

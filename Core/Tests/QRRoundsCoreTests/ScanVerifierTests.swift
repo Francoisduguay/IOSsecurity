@@ -7,7 +7,10 @@ final class ScanVerifierTests: XCTestCase {
     private static let office = GeoFix(latitude: 48.8566, longitude: 2.3522, accuracyMeters: 8)
     private let stationKey = P256.Signing.PrivateKey()
     private let phone = SoftwareSigner()
-    private let entrance = Checkpoint(id: "CP-01", name: "Main entrance")
+    /// A made-up checkpoint, without a zone.
+    private func entrance() throws -> Checkpoint {
+        try Checkpoint(id: "CP-01", name: "Main entrance", serial: "0123456789abcdef")
+    }
     /// Fixed station clock.
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -19,7 +22,7 @@ final class ScanVerifierTests: XCTestCase {
     /// An honest phone scanning a genuine QR code.
     private func scan(counter: UInt64, location: GeoFix? = office, at time: Date? = nil,
                       by signer: SoftwareSigner? = nil) throws -> SignedScan {
-        let code = try CheckpointCode.make(for: entrance, signingKey: stationKey)
+        let code = try CheckpointCode.make(for: try entrance(), signingKey: stationKey)
         let draft = try ScanDraft.make(checkpointCode: code, stationKey: stationKey.publicKey,
                                        location: location, counter: counter, now: time ?? now)
         return try draft.signed(with: signer ?? phone)
@@ -32,7 +35,7 @@ final class ScanVerifierTests: XCTestCase {
     }
 
     private func genuineReport(counter: UInt64) throws -> ScanReport {
-        ScanReport(checkpointCode: try CheckpointCode.make(for: entrance, signingKey: stationKey),
+        ScanReport(checkpointCode: try CheckpointCode.make(for: try entrance(), signingKey: stationKey),
                    scannedAtMillis: 1_800_000_000_000, location: Self.office,
                    nonce: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), counter: counter)
     }
@@ -52,7 +55,7 @@ final class ScanVerifierTests: XCTestCase {
     func testGenuineScanIsAccepted() throws {
         var station = makeStation()
         let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 1), guardKey: phone.publicKey)))
-        XCTAssertEqual(result.checkpoint, entrance)
+        XCTAssertEqual(result.checkpoint, try entrance())
         XCTAssertEqual(result.report.location, Self.office)
         XCTAssertEqual(result.warnings, [])
     }
@@ -116,7 +119,7 @@ final class ScanVerifierTests: XCTestCase {
     /// A hacked phone skips its own QR check and signs a scan of a fake checkpoint code.
     func testHackedPhoneWithFakeCheckpointIsRejected() throws {
         var station = makeStation()
-        let fakeCode = try CheckpointCode.make(for: entrance, signingKey: P256.Signing.PrivateKey())
+        let fakeCode = try CheckpointCode.make(for: try entrance(), signingKey: P256.Signing.PrivateKey())
         let report = ScanReport(checkpointCode: fakeCode, scannedAtMillis: 1_800_000_000_000,
                                 location: Self.office, nonce: Data(repeating: 7, count: 16), counter: 1)
         XCTAssertEqual(rejection(station.verify(try hackedPhoneSigns(report), guardKey: phone.publicKey)),
@@ -126,7 +129,7 @@ final class ScanVerifierTests: XCTestCase {
     /// A refused scan is still used up: sending the same bytes again does not get a second try.
     func testRefusedScanCannotBeRetried() throws {
         var station = makeStation()
-        let fakeCode = try CheckpointCode.make(for: entrance, signingKey: P256.Signing.PrivateKey())
+        let fakeCode = try CheckpointCode.make(for: try entrance(), signingKey: P256.Signing.PrivateKey())
         let forged = try hackedPhoneSigns(ScanReport(checkpointCode: fakeCode, scannedAtMillis: 1_800_000_000_000,
                                                      location: Self.office, nonce: Data(repeating: 7, count: 16),
                                                      counter: 1))
