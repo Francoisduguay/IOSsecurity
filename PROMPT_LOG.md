@@ -184,3 +184,84 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 - Design choices to review: listed in the pull request ("Decisions to check").
 - Our comments (what we checked, changed or rejected):
 - Reviewed by:
+
+## 2026-12-07: build plan, phase 4 (iPhone app, guard)
+
+- Who:
+- Tool: Claude Code
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 4", with the same two messages as phase 3 ("when
+  you finish phase 2 and create the pr do phase 3 and then do the pr and then after you finish phase 3 do
+  phase 4 and open the pr", "i need you to the max bcs i dont have access to a mac untill im in class…").
+  During the phase, word for word: "an yu check the github i think my teammates added two pull requests if
+  that could help ou with anyhting" and "you can rebase and merge the oull requests at your own pace ofc
+  but rebase and merge if there are done same thing for the teammate pull request".
+- Deviation from the plan, as in phase 3: no Mac, so all the phone's logic went into Core (tested), and
+  the app's code was written **without ever being compiled**, with a click-by-click Xcode guide
+  (`Guard-iOS/SETUP.md`) and a manual test list (`Guard-iOS/MANUAL-TESTS.md`). The pull request says so
+  at the top.
+- Branch `feature/guard-app`, made from `feature/station-app` because #6 (phase 3) and #5 (phase 2) are
+  not merged yet: this pull request depends on them.
+- Produced, in `Core/`:
+  - `GuardController.swift`: the whole phone without screens, camera, GPS or network: pairing (saved only
+    once approved), reconnecting after any error with a new handshake (2, 4, 8, 16, then 30 s), no retry
+    on its own after a cancelled Face ID or a refusal by the station, one scan at a time in a fixed order
+    (code checked with the pinned station key before GPS and Face ID; no position at a zone, nothing
+    sent; counter saved before the scan leaves), time limits (15 s to connect, 10 s for a scan's answer).
+    `GuardStore` and `GuardPairing` (checked again when read back).
+  - `PhoneLink.identitySent`: whether the station has checked this phone (a close right after it is a
+    refusal, unless the station's 10 seconds had run out).
+  - 25 new tests (257 in total): `GuardControllerTests` (with an in-memory network and a real
+    `StationController`), one in `SecureLinkTests`.
+- Produced, in `Guard-iOS/` (never built): the app (`AppSources/`: model, engine on one serial queue,
+  Secure Enclave key with Face ID, Keychain store, one GPS reading per scan, camera, privacy manifest,
+  7 screens), `Info.plist` (permission texts, Bonjour service, display name), `README.md`, `SETUP.md`,
+  `MANUAL-TESTS.md`.
+- Station (`Station-macOS/`): in Debug builds only, each QR code's text under it, to paste into the
+  iPhone Simulator (no camera there); a Release check in its manual tests (A8). Two texts said a
+  checkpoint without a zone gets no position from the phone: it does, and the station records it.
+- Docs: J1 (Elevation of privilege: Face ID can't be skipped; Repudiation, Tampering, Information
+  disclosure on the phone; a Denial of service row for the phone), J2 (diagram, the Secure Enclave row, a
+  "Guard app" section: components, a scan in order and why, connections, permissions, limits, known
+  limits), README.
+- Taken from the teammates' files (not edited): `docs/privacy-gdpr.md` (merged in #3): the consent text
+  (section 7) and the four permission texts (section 8), word for word. `docs/audit/checklist.md` (#4, not
+  merged): its MASVS check numbers, cited in J1 and in the privacy manifest. Differences found are listed
+  in the pull request (the guard's name is typed on the phone and kept there; the doc says on the station
+  only).
+- Pull requests: #3 rebased and merged (with a comment listing follow-ups). Not merged: #4 (its text says
+  the partner group and dates are still to fill in), #5, #6 and this one (each needs `swift test` on a
+  Mac, the apps built and tested by hand, and a teammate's review: team rule 1). Merge them top-down
+  (phase 4, then #6, then #5), each rebased, so no force-push is needed.
+- Tests: run on Linux in the Docker harness (swift-crypto standing in for CryptoKit, for testing only):
+  **run `cd Core && swift test` on a Mac before merging.** The app's files were only checked for syntax
+  (`swiftc -parse` on Linux; SwiftUI and the Apple frameworks can't be type-checked there).
+- Mutation check: 33 mutants on phase 4's checks. 31 caught by a failing test, 1 by a crash (without the
+  counter's upper-bound check, the addition overflows and traps), 1 left: the saved station key's length
+  check (65 bytes), which swift-crypto makes redundant by refusing other lengths itself. Kept for Apple's
+  CryptoKit, which also reads the compressed form: to check on the Mac.
+- What went wrong, and how it was fixed:
+  - The comparison code shows when the phone's identity leaves, so a test reusing a pairing code got
+    "answer lost" instead of "refused". The controller couldn't tell a refusal from a lost connection:
+    added `PhoneLink.identitySent`, and rewrote the test.
+  - A Face ID slower than the station's 10 seconds was first taken for a refusal (the phone would have
+    stopped trying). Fixed with the handshake's start time; tested.
+  - A compiler warning in the error sentences (a cast that always succeeds): replaced with a switch. A
+    `try!` slipped into a test: removed. An exclusive-access compile error (the clock read while the
+    pending scan was changed): fixed.
+  - Mutation check: one snippet matched twice and two were outdated after a change: rewritten, all rerun.
+  - Found while re-reading the unbuilt app (no compiler): a checkpoint's "has a zone" flag could reach the
+    screen after the request for a position (it now travels with the request); an old engine could still
+    update the screen after unpairing (engine numbers); declining the consent screen opened it again in a
+    loop; bold text didn't show (`**` only works in one string literal); constants of a main-actor class
+    used off the main actor; `NavigationView` replaced by `NavigationStack` (iOS 16).
+  - Found while writing the manual tests: a scan the station never answers (a connection dead without a
+    sound) left the phone waiting for good, with "Scan checkpoint" greyed out. Added the 10-second limit
+    in Core, with a test and a mutant. Also: without a display name, iOS would have shown "QRRoundsGuard"
+    while the app's texts say "Settings › QR Rounds"; and the guide said deleting the app deletes its
+    Keychain items, which iOS doesn't promise.
+  - Apple's documentation pages came back almost empty through the web fetch: the Secure Enclave key's
+    initializers, `dataRepresentation` and the privacy manifest keys were checked in Apple's
+    documentation data (JSON) instead.
+- Design choices to review: listed in the pull request ("Decisions to check").
+- Our comments (what we checked, changed or rejected):
+- Reviewed by:
