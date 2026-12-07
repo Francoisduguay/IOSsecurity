@@ -37,3 +37,24 @@ struct HelpText: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+#if DEBUG
+/// Debug builds only: a code's text, selectable, so it can be pasted into the guard app in the iPhone
+/// Simulator, which has no camera. Release builds never show it.
+struct DebugCodeText: View {
+    let code: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(code)
+                .font(.caption2.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Debug build: select and copy this text for the iPhone Simulator.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: 320)
+    }
+}
+#endif

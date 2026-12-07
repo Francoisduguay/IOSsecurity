@@ -124,6 +124,9 @@ private struct CheckpointDetail: View {
                 if let code {
                     QRCodeView(text: code)
                         .frame(width: 260, height: 260)
+                    #if DEBUG
+                    DebugCodeText(code: code)
+                    #endif
                 } else {
                     Text("Its code could not be made.")
                         .foregroundStyle(.red)
@@ -133,8 +136,8 @@ private struct CheckpointDetail: View {
                         + "\(degrees(zone.longitude)). The phone reads its position once at each scan.")
                         .multilineTextAlignment(.center)
                 } else {
-                    Text("No zone: the phone sends no position for this checkpoint, so a photo of its code would "
-                        + "work anywhere.")
+                    Text("No zone: the phone's position is recorded with each scan but not checked, so a photo of "
+                        + "its code would work anywhere.")
                         .multilineTextAlignment(.center)
                 }
                 HStack {
@@ -205,7 +208,7 @@ private struct AddCheckpointSheet: View {
                     HelpText("Read the position in a map app, standing at the checkpoint. A scan is refused if "
                         + "the phone is farther than the radius (plus its GPS accuracy, up to 50 m).")
                 } else {
-                    HelpText("Without a zone, the phone reads no position for this checkpoint.")
+                    HelpText("Without a zone, the phone's position is only recorded with each scan, not checked.")
                 }
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill")
