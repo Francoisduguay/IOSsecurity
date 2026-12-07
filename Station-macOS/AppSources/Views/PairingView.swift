@@ -19,6 +19,9 @@ struct PairingView: View {
                     if let code = model.pairingCode {
                         QRCodeView(text: code.text)
                             .frame(width: 280, height: 280)
+                        #if DEBUG
+                        DebugCodeText(code: code.text)
+                        #endif
                         Text("Works once. A new code in \(Text(code.expiresAt, style: .timer)) at most.")
                             .monospacedDigit()
                     } else {
