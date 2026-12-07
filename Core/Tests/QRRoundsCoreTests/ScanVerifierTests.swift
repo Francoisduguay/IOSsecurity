@@ -158,6 +158,18 @@ final class ScanVerifierTests: XCTestCase {
         }
     }
 
+    /// Size limit, checked before the signature: 4,096 bytes pass (here a genuine report padded with
+    /// spaces, which JSON allows), 4,097 bytes are refused.
+    func testOversizedReportIsRejected() throws {
+        func padded(to size: Int, counter: UInt64) throws -> SignedScan {
+            var bytes = try JSONEncoder().encode(try report(counter: counter, challenge: station.challenge(for: phone)))
+            bytes.append(contentsOf: Array(repeating: UInt8(ascii: " "), count: size - bytes.count))
+            return SignedScan(report: bytes, signature: try phone.signature(for: Data("QRR1-SCAN\u{0}".utf8) + bytes))
+        }
+        XCTAssertNotNil(accepted(station.verify(try padded(to: 4_096, counter: 1), from: phone)))
+        XCTAssertEqual(rejection(station.verify(try padded(to: 4_097, counter: 2), from: phone)), .malformedReport)
+    }
+
     // MARK: Replay
 
     func testSameScanTwiceIsRejected() throws {
@@ -280,6 +292,11 @@ final class ScanVerifierTests: XCTestCase {
         XCTAssertNotNil(accepted(station.verify(try phone.hackedSign(try report(counter: 1, challenge: used)),
                                                 from: phone)))
 
+        // The size before the signature: a huge report, signed by someone else.
+        let huge = Data(repeating: UInt8(ascii: " "), count: 100_000)
+        let hugeScan = SignedScan(report: huge,
+                                  signature: try SoftwareSigner().signature(for: Data("QRR1-SCAN\u{0}".utf8) + huge))
+        XCTAssertEqual(rejection(station.verify(hugeScan, from: phone)), .malformedReport)
         // 1 before 2: an unreadable report, signed by someone else.
         let garbage = Data("not json".utf8)
         let unreadable = SignedScan(report: garbage,

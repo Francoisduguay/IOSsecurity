@@ -84,6 +84,10 @@ public struct SignedScan: Codable, Equatable, Sendable {
     /// ECDSA P-256 signature, raw format (64 bytes), over `"QRR1-SCAN\0" + report`.
     public let signature: Data
 
+    /// Largest report the station accepts, in bytes. A real one is about 1 KB (its checkpoint code
+    /// is 2,000 characters at most), so anything bigger is refused before any work is spent on it.
+    public static let maxReportSize = 4_096
+
     public init(report: Data, signature: Data) {
         self.report = report
         self.signature = signature
