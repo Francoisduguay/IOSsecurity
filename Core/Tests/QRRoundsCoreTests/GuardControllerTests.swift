@@ -45,6 +45,7 @@ final class GuardControllerTests: XCTestCase {
         for counter: UInt64 in [1, 2] {
             world.phoneDoes { $0.scan(code: code) }
             XCTAssertEqual(world.phone.status, .scanning(checkpoint: "Gate"))
+            XCTAssertEqual(world.phone.pendingCheckpoint, gate)
             XCTAssertEqual(world.positionRequests, Int(counter))
             var acceptedWhenSaved: Int?
             world.store.onSave = { [unowned world] _ in
@@ -57,6 +58,7 @@ final class GuardControllerTests: XCTestCase {
             XCTAssertEqual(world.phone.counter, counter)
             XCTAssertEqual(world.phone.lastOutcome, .accepted("Accepted: Gate. " + noGPS))
             XCTAssertEqual(world.phone.status, .ready)
+            XCTAssertNil(world.phone.pendingCheckpoint)
         }
         XCTAssertEqual(acceptedScans(world), 2)
     }
@@ -127,6 +129,7 @@ final class GuardControllerTests: XCTestCase {
         let signatures = world.signer.signatures
 
         world.phoneDoes { $0.scan(code: code) }
+        XCTAssertNotNil(world.phone.pendingCheckpoint?.zone, "the app can tell the guard a position is needed")
         world.phoneDoes { $0.positionRead(nil) }
         XCTAssertEqual(world.phone.lastOutcome, .notSent(
             "Garage checks your position, and the phone has none (location off, refused or unavailable). "
