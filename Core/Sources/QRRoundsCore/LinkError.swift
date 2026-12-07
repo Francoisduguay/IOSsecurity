@@ -52,6 +52,8 @@ public enum LinkError: Error, Equatable, Sendable, CaseIterable, CustomStringCon
     case pairingCodeUsed
     /// The supervisor pressed Reject.
     case pairingRejected
+    /// The supervisor closed the pairing screen: its code stopped working.
+    case pairingClosed
     /// The supervisor did not approve the pairing within 2 minutes.
     case approvalTimeout
 
@@ -62,6 +64,8 @@ public enum LinkError: Error, Equatable, Sendable, CaseIterable, CustomStringCon
     case replacedByNewConnection
     /// The supervisor revoked this phone.
     case guardRevoked
+    /// The other side closed the connection, or the network was lost.
+    case connectionLost
 
     /// One sentence for the screen and the station's log.
     public var description: String {
@@ -108,6 +112,8 @@ public enum LinkError: Error, Equatable, Sendable, CaseIterable, CustomStringCon
             return "Refused: the pairing code was already used (a code works once). Show a new one."
         case .pairingRejected:
             return "The supervisor rejected the pairing."
+        case .pairingClosed:
+            return "Refused: the station's pairing screen was closed, so its code no longer works. Show a new one."
         case .approvalTimeout:
             return "Closed: the supervisor did not approve the pairing within 2 minutes."
         case .tooManyConnections:
@@ -116,6 +122,8 @@ public enum LinkError: Error, Equatable, Sendable, CaseIterable, CustomStringCon
             return "Closed: the same phone connected again."
         case .guardRevoked:
             return "Closed: the supervisor revoked this phone."
+        case .connectionLost:
+            return "The connection was closed by the other side, or the network was lost."
         }
     }
 }

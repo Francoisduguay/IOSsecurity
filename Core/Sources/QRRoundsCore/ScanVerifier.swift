@@ -39,6 +39,20 @@ public struct ScanVerifier {
         self.now = now
     }
 
+    /// The highest scan counter accepted from each phone (by public key, X9.63), for the station's backup.
+    public var lastCounters: [Data: UInt64] {
+        replayGuards.compactMapValues { $0.lastCounter > 0 ? $0.lastCounter : nil }
+    }
+
+    /// Restores the counters saved in the station's backup. After a restart, a phone's next scan is
+    /// still compared with its last accepted one: an old scan is still refused by its number, and the
+    /// next scan doesn't look like a gap ("scans never arrived").
+    public mutating func restore(lastCounters: [Data: UInt64]) {
+        for (phone, counter) in lastCounters {
+            replayGuards[phone] = ReplayGuard(maxClockSkew: maxClockSkew, lastCounter: counter)
+        }
+    }
+
     /// A new one-time challenge for the phone whose public key is `guardKey`, to send to that phone.
     /// Its next scan must contain it. The phone's previous challenge stops working.
     /// Call it only for paired phones: the station keeps a little memory for each phone it issues to.
@@ -143,7 +157,7 @@ public struct ScanVerifier {
         } else if report.location == nil {
             warnings.append(.noLocation)
         }
-        return .accepted(AcceptedScan(checkpoint: current, report: report, warnings: warnings))
+        return .accepted(AcceptedScan(checkpoint: current, report: report, signedScan: scan, warnings: warnings))
     }
 }
 
@@ -157,6 +171,9 @@ public struct AcceptedScan: Equatable, Sendable {
     /// The checkpoint, as the station's registry has it.
     public let checkpoint: Checkpoint
     public let report: ScanReport
+    /// The exact bytes and signature received: the evidence kept in the round log, which anyone with
+    /// the guard's and the station's public keys can check again later (see `ScanEvidence`).
+    public let signedScan: SignedScan
     /// Accepted, but the supervisor should look at it.
     public let warnings: [ScanWarning]
 }

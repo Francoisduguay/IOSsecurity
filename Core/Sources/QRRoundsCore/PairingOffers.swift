@@ -33,6 +33,12 @@ struct PairingOffers {
         return code
     }
 
+    /// The supervisor closed the pairing screen: the code on it stops working at once, so a code
+    /// is only good while it is on screen (and 5 minutes at most).
+    mutating func cancel() {
+        retireCurrent(because: .pairingClosed)
+    }
+
     /// Checks the proof a phone sent with its pairing request, or throws `LinkError`.
     ///
     /// The current code is used up by the attempt, whatever its result: one code, one try.
