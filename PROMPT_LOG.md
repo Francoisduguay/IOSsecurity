@@ -70,3 +70,51 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     the 5-minute challenge lifetime is a constant, not a setting.
 - Our comments (what we checked, changed or rejected):
 - Reviewed by:
+
+## 2026-12-07: build plan, phase 2 (secure link)
+
+- Who:
+- Tool: Claude Code
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 2", then "do phase 2". Phase 1's pull request (#2)
+  had been merged in the meantime, so we chose: one branch and one pull request per phase, from `main`
+  (`feature/secure-link` for this phase).
+- Produced, in `Core/` (pure code, no networking):
+  - `Frame.swift` and `BigEndian.swift`: frames with a 4-byte big-endian length, 64 KiB at most, refused
+    from the header.
+  - `NameRules.swift`: the name rules, now shared by checkpoints, guards and the station's Bonjour name.
+  - `PairingCode.swift`, `PairingOffers.swift`, `PairedGuards.swift`: the pairing QR code (`QRR1P.`),
+    its HMAC proof, one attempt per code, and the station's list of paired phones.
+  - `Handshake.swift`: the two hellos, the transcript hash, HKDF-SHA256 key schedule, comparison code,
+    the guard's identity message.
+  - `SecureChannel.swift`: AES-256-GCM channel (nonce = message number, transcript as additional data)
+    and the signed station messages.
+  - `PhoneLink.swift`, `StationLink.swift`: the two state machines (bytes in; send, show or close out),
+    with the limits (16 connections, 10 s handshake, 2 min approval, one scan in flight).
+  - `LinkError.swift`: every reason a connection closes, with a sentence.
+  - 89 new tests (187 in total), including a full in-memory run and every attack of the plan
+    (`SecureLinkTests.swift`), and a test that rebuilds every construction from the docs.
+  - Docs: J1 (Spoofing: fake Mac and unknown phones; Tampering in transit; Information disclosure in
+    transit; Denial of service), J2 (rows for pairing, handshake, channel and limits; a "Secure link"
+    section with a message diagram, the message formats, the order of checks and the known limits),
+    README (progress).
+- Tests: run on Linux in the Docker harness, as in phase 1 (swift-crypto standing in for CryptoKit, for
+  testing only): **run `cd Core && swift test` on a Mac before merging.**
+- Mutation check: every new check removed or weakened one at a time, 85 mutants: 84 caught by at least one
+  failing test. The one left (the 400-character cap on a pairing code's text) changes nothing you can see:
+  no valid code is longer than about 220 characters, so every longer text is also refused by a later check;
+  the cap only spares the work of splitting and decoding a huge text. The 36 mutants of phase 1 were run
+  again: all caught.
+- What went wrong, and how it was fixed:
+  - The station first computed the guard's signature check before the cheap checks (unknown phone,
+    pairing code). Moved it last, so a stranger can't make the station verify signatures for free.
+  - While writing the mutants, found three things no test could catch: removing a label from both the
+    signer and the verifier, a station message's time not covered by its signature, and "approved" or
+    "rejected" with a body. Added tests first (`testConstructionsAreTheDocumentedOnes` and two checks in
+    `SecureChannelTests`).
+  - A test file did not compile (one parenthesis too many in two nested calls): fixed by naming the values.
+  - Found while writing the tests: if the "approved" message is lost, the station has registered the
+    phone but the phone doesn't know. Not fixed in Core: written in J2 "Known limits", for the phone app
+    (phase 4) to handle.
+- Design choices to review: listed in the pull request ("Decisions to check").
+- Our comments (what we checked, changed or rejected):
+- Reviewed by:
