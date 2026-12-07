@@ -83,6 +83,12 @@ BACKUP="$HOME/Library/Containers/<bundle ID>/Data/Library/Application Support/QR
 1. Console.app, start streaming, search `QRRoundsStation`. Cause an error (for example A6.2).
 2. No guard name, checkpoint name, code, key or position appears in clear (values show as `<private>`).
 
+### A8. Debug-only code text
+1. In the Debug build (⌘R), each checkpoint's QR code and the pairing QR code have their text under them,
+   in small type, so it can be pasted into the guard app in the iPhone Simulator.
+2. Product › Scheme › Edit Scheme… › Run › Build Configuration: **Release**, then ⌘R: the text is gone
+   (only the QR codes). Set it back to Debug afterwards.
+
 ## B. With the guard's iPhone (phase 4)
 
 ### B1. Pairing
