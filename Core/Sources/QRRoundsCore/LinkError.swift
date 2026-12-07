@@ -9,6 +9,26 @@ public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
     /// An empty frame, an unreadable message, or a field of the wrong size.
     case malformedMessage
 
+    // Handshake
+    /// The other side speaks another protocol version.
+    case unsupportedVersion
+    /// A hello message of the wrong size or type, or with an invalid key.
+    case malformedHandshake
+    /// A hello or a station message whose time is more than 2 minutes away from our clock.
+    case staleTimestamp
+    /// The connection was not set up within 10 seconds.
+    case handshakeTimeout
+    /// The station's handshake signature doesn't match the key pinned at pairing.
+    case badStationSignature
+    /// The guard's handshake signature doesn't match its key (or covers another challenge).
+    case badGuardSignature
+    /// Phone side: the guard's key could not sign (in the app: Face ID cancelled or failed).
+    case guardSigningFailed
+    /// A phone that isn't paired tried to connect without pairing.
+    case unknownPhone
+    /// A phone that is already paired tried to pair again.
+    case alreadyPaired
+
     // Pairing
     /// The pairing proof matches no code the station showed.
     case wrongPairingCode
@@ -24,6 +44,24 @@ public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
             return "Refused: a message was larger than 64 KiB."
         case .malformedMessage:
             return "Refused: a message was unreadable, or had a field of the wrong size."
+        case .unsupportedVersion:
+            return "Refused: the other side speaks another version of the protocol."
+        case .malformedHandshake:
+            return "Refused: the connection did not start with a valid hello message."
+        case .staleTimestamp:
+            return "Refused: a message's time is more than 2 minutes away from this device's clock."
+        case .handshakeTimeout:
+            return "Closed: the connection was not set up within 10 seconds."
+        case .badStationSignature:
+            return "Refused: the station's signature is wrong. This may be a fake Mac or a man-in-the-middle."
+        case .badGuardSignature:
+            return "Refused: the guard's signature is wrong, or was made for another connection."
+        case .guardSigningFailed:
+            return "Cancelled: the guard did not confirm (Face ID), so nothing was sent."
+        case .unknownPhone:
+            return "Refused: this phone is not paired with the station."
+        case .alreadyPaired:
+            return "Refused: this phone is already paired with the station; it can connect without pairing."
         case .wrongPairingCode:
             return "Refused: the phone did not prove that it scanned the pairing code shown on the station."
         case .pairingCodeExpired:
