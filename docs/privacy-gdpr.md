@@ -1,0 +1,100 @@
+# Privacy and GDPR
+
+QR Rounds records where a guard was, and when. That is personal data about an employee, and a
+position is sensitive: it can show someone's habits, pauses and movements. The teacher's brief asks
+for consent and minimal data for location (slides 6 and 19). This document says what we collect, why,
+where it lives, how long we keep it, who sees it, and what the guards can ask for.
+
+Main source: the CNIL's guidance on geolocating employees
+(<https://www.cnil.fr/fr/la-geolocalisation-des-vehicules-des-salaries>), which applies by analogy to
+a phone carried during a patrol.
+
+## 1. Who is responsible
+
+| Role | Who (in a real deployment) |
+|---|---|
+| Controller | The security company that employs the guards and runs the station |
+| Processor | None: no cloud, no third-party service. Data stays on the guard's iPhone and the station Mac |
+| Contact for the guards | The company's DPO, or the person named on the consent screen |
+
+## 2. What we collect, and why
+
+Rule: we only collect what is needed to prove that a round was done. No continuous tracking.
+
+| Data | When it is collected | Why we need it | Where it goes |
+|---|---|---|---|
+| Guard's name (or ID) | At pairing, typed on the station | To know whose round it is in the log | Station only |
+| Guard's phone public key | At pairing | To check that a scan really comes from that guard's phone | Station only |
+| Checkpoint scanned | At each scan | The point of the app: which checkpoint was visited | Signed scan report → station |
+| Scan time | At each scan | To prove when the checkpoint was visited, and to refuse replays (±120 s) | Signed scan report → station |
+| GPS position (latitude, longitude, accuracy) | **Once per scan**, at the moment of the scan, never in between | To check the guard was really near the checkpoint (zone check), so a photo of a QR code scanned elsewhere is refused | Signed scan report → station |
+| Nonce, counter, challenge | At each scan | Anti-replay only. Not linked to the person beyond the scan | Signed scan report → station |
+| Result of the check (accepted / refused + reason) | At each scan | Supervision and alerts during the round | Station round log |
+
+What we **don't** collect:
+
+- No position outside a scan: the app uses "While Using the App" location only, and has no background mode.
+- No position outside working hours: the app only reads GPS when the guard presses "Scan checkpoint" during a round.
+- No photos: the camera is only used to read the QR code, no image is saved.
+- No Face ID data: Face ID runs inside iOS. The app only gets "yes" or "no", never a face or a template.
+- No contacts, no advertising ID, no analytics, no crash reporter sending data out.
+- No names, positions or QR contents in system logs (`os.Logger` values are marked private).
+
+### Minimization options we keep in mind
+
+- The station could keep only "inside the zone, at X m" instead of the raw coordinates once the scan
+  is checked. We keep the raw position for now because the signed bytes are our proof against
+  "I never did that round" (the signature only stays valid on the exact bytes). See the retention below.
+- Checkpoints without a zone don't need a GPS reading at all.
+
+## 3. Legal basis
+
+| Purpose | Legal basis (GDPR art. 6) |
+|---|---|
+| Proving the rounds were done (contract with the client site, safety of the site) | Legitimate interest of the employer (art. 6(1)(f)) |
+| Refusing fake or replayed scans | Legitimate interest (security of the system) |
+
+Note on consent: between an employer and an employee, consent is rarely "free" in the GDPR sense,
+because the employee can't really say no. So the legal basis is legitimate interest, and the consent
+screen below is above all **clear information** (GDPR art. 13) plus the iOS permission request. It is
+still what the teacher means by consent: the guard sees what is collected and why before the first
+GPS reading, and iOS lets them refuse.
+
+What the CNIL also asks from the employer (outside the app):
+
+- Inform the staff representatives (CSE) before the system is used.
+- Write the processing in the record of processing activities (art. 30).
+- Do a DPIA (art. 35): systematic monitoring of employees is on the CNIL list of processing that needs one.
+- Don't use the position to check working time when another means exists, and don't use it to monitor
+  speed or pauses.
+
+## 4. Where the data is stored
+
+| Place | What | Protection |
+|---|---|---|
+| Guard's iPhone | Signing key (Secure Enclave, never leaves the chip); station public key; the scan being sent | Keychain "this device only", Face ID for each signature, files with "Complete" data protection |
+| In transit | Signed scan reports | Encrypted and authenticated channel (ECDH P-256 + HKDF → AES-GCM) over the local Wi-Fi, never through the internet |
+| Station Mac | Paired guards, checkpoints, round log with the signed scans | One backup file encrypted with AES-256-GCM, key in the Keychain (this device only) |
+
+No server, no cloud, no copy sent anywhere else. The phone doesn't keep a history of the rounds once
+the scan is accepted.
+
+## 5. How long we keep it
+
+| Data | Retention | Why |
+|---|---|---|
+| Round log entries (time, checkpoint, guard, result, GPS position, signed bytes) | **60 days**, then deleted automatically by the station | The CNIL's reference for location data of employees is 2 months. Long enough for a supervisor or a client to question a round |
+| An entry linked to a dispute or an incident | Until the dispute is closed (exported by the supervisor, outside the app) | Evidence |
+| Paired guard (name + public key) | Until the guard is unpaired or leaves the company | Needed to check their scans |
+| Anti-replay state (last counter, recent nonces) | Nonces: a few minutes. Counter: as long as the pairing | Security only |
+
+For the station code: the retention constant is **60 days** (`retentionDays = 60`).
+
+## 6. Who can see it
+
+| Who | What they see |
+|---|---|
+| The supervisor at the station | The live round log: guards, checkpoints, times, results. The position only when they open an entry |
+| The guard | Their own scans and the result (accepted / refused) on their phone |
+| The client site, the police, a court | Only an export of the entries concerned, on a legal request or in a dispute |
+| Anyone else (other guards, IT, us as developers) | Nothing |
