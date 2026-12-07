@@ -23,7 +23,8 @@ The Mac verifies everything and shows a live round log.
 | `docs/` | Milestone documents (J1 scope and STRIDE, J2 architecture) |
 | `docs/prompts/` | Long prompts given to AI tools, kept word for word |
 | `PROMPT_LOG.md` | Every AI prompt we used, and who reviewed the result |
-| `Station-macOS/`, `Guard-iOS/` | The two apps (coming at J3) |
+| `Station-macOS/` | The Mac app (station): its sources, a setup guide and the manual tests. **Never built yet**: see [`Station-macOS/README.md`](Station-macOS/README.md) |
+| `Guard-iOS/` | The iPhone app (guard), coming in phase 4 |
 
 ## Progress
 
@@ -33,7 +34,7 @@ The Mac verifies everything and shows a live round log.
 - Build plan ([`docs/prompts/2026-12-07-build-plan.md`](docs/prompts/2026-12-07-build-plan.md)): one branch and one pull request per phase, from `main`
   - [x] Phase 1: scan rules in Core (checkpoint serials and zones, checkpoint registry, one-time scan challenges, zone check, station check order), with unit tests
   - [x] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel, phone and station state machines), with unit tests
-  - [ ] Phase 3: Mac app (station)
+  - [ ] Phase 3: Mac app (station). The station's logic is in Core, with unit tests (round log, rounds, alerts, evidence checks, encrypted backup). The app's SwiftUI code is written but **has never been built** (no Mac yet): build it with [`Station-macOS/SETUP.md`](Station-macOS/SETUP.md), then tick this box
   - [ ] Phase 4: iPhone app (guard)
   - [ ] Phase 5: security dossier and demo
   - [ ] Phase 6 (if time allows): attack lab
@@ -50,7 +51,7 @@ cd Core
 swift test
 ```
 
-Expected result: `Executed 187 tests, with 0 failures`.
+Expected result: `Executed 232 tests, with 0 failures`.
 
 ## Team rules
 
