@@ -176,3 +176,44 @@ Short, concrete, and each one says what for. Apple rejects vague texts, and so w
 Also in Info.plist: `NSBonjourServices` = `_qrrounds._tcp` (needed for the local network prompt).
 No `NSLocationAlwaysAndWhenInUseUsageDescription` and no `UIBackgroundModes`: the app must not be able
 to ask for them.
+
+## 9. The guards' rights
+
+Every guard can use these rights by asking the contact named on the consent screen. Answer within
+one month (art. 12). The station must let the supervisor find, export and delete the entries of one guard.
+
+| Right | What it means here | How we answer it |
+|---|---|---|
+| Information (art. 13) | Know what is collected, why, for how long, by whom | The consent screen (section 7), this document, the company's internal note |
+| Access (art. 15) | Get a copy of their data | Export of the guard's round log entries from the station (times, checkpoints, results, positions) |
+| Rectification (art. 16) | Correct wrong data | Name can be corrected at the station. A signed scan can't be changed (it would break the proof), but a comment can be added to the entry |
+| Erasure (art. 17) | Have data deleted | Automatic after 60 days. Earlier on request when the data is no longer needed, except entries kept for a dispute |
+| Restriction (art. 18) | Freeze data while a question is settled | The entry is marked "frozen": kept but not used |
+| Objection (art. 21) | Object to the processing, for reasons linked to their situation | Possible because the basis is legitimate interest; the employer must weigh it and answer |
+| Portability (art. 20) | Not applicable: only for consent or contract as the legal basis | The access export (art. 15) still gives the data in a readable format |
+| No automated decision (art. 22) | A refused scan is never a sanction on its own | A human (the supervisor) checks any refused scan before any consequence for the guard |
+| Complaint | Complain to the authority | CNIL, <https://www.cnil.fr/fr/plaintes> |
+
+On the phone, the guard can also at any time:
+
+- turn location off for the app in iOS Settings (zoned checkpoints will then be refused, and the supervisor sees why);
+- unpair the phone, which deletes the app's keys and pending scans from the iPhone.
+
+## 10. Checklist for the code
+
+- [ ] Location asked "When In Use" only, at the first scan, after the consent screen
+- [ ] One GPS reading per scan, then location updates stopped
+- [ ] No background mode, no "Always" location key in Info.plist
+- [ ] Permission texts exactly as in section 8
+- [ ] Station deletes log entries older than 60 days, at launch and every day
+- [ ] Export and delete of one guard's entries on the station
+- [ ] No names, positions or QR contents in logs (`os.Logger`, private)
+- [ ] App screen hidden in the app switcher (slide 19)
+
+## References
+
+- GDPR: <https://eur-lex.europa.eu/eli/reg/2016/679/oj>
+- CNIL, geolocation of employees' vehicles: <https://www.cnil.fr/fr/la-geolocalisation-des-vehicules-des-salaries>
+- CNIL, list of processing that needs a DPIA: <https://www.cnil.fr/fr/liste-des-traitements-pour-lesquels-une-aipd-est-requise>
+- Apple, requesting access to protected resources: <https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources>
+- Teacher's brief: slide 6 (GDPR: consent, minimized data), slide 19 (data protection)
