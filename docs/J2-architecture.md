@@ -9,7 +9,14 @@ bytes. The secure link's message diagram (pairing, then scans) is in
 ```mermaid
 flowchart LR
     subgraph Phone["Guard's iPhone app (phase 4)"]
-        PhoneLink["PhoneLink (Core)"]
+        GScreens["SwiftUI screens"] --> GModel["GuardModel"]
+        GModel --> Engine["GuardEngine: one serial queue, NWConnection, Bonjour"]
+        Engine --> GController["GuardController (Core): pairing, reconnecting, one scan at a time"]
+        GController --> PhoneLink["PhoneLink (Core): handshake, channel"]
+        GController --> GKeys["GuardKeys: Secure Enclave key, Face ID"]
+        GController --> GStore["KeychainGuardStore: pairing, counter, this device only"]
+        GModel --> Location["LocationReader: one position per scan"]
+        GModel --> Scanner["QRScannerView: camera"]
     end
     subgraph Mac["Station Mac app (phase 3)"]
         Screens["SwiftUI screens"] --> Model["StationModel"]
@@ -22,7 +29,7 @@ flowchart LR
         Model --> Store["BackupStore (Core): AES-256-GCM file"]
         Model --> Notifier["Notifier: notifications, generic text"]
     end
-    PhoneLink <-->|"TCP on the local network, encrypted frames"| Server
+    Engine <-->|"TCP on the local network, encrypted frames"| Server
 ```
 
 ## Crypto choices
@@ -35,7 +42,7 @@ flowchart LR
 | Encrypted channel: AES-256-GCM, nonce = 64-bit message number padded with zeros, transcript hash as additional authenticated data; every station message signed and timestamped | Messages read, changed, replayed, reordered or dropped on the network, or moved to another connection (tampering, information disclosure) | AES-GCM with a deterministic nonce (NIST SP 800-38D, section 8.2.1): each direction has its own key and counts from 0, so a nonce is never used twice with a key. Only the next message number is accepted, checked before decrypting. Station messages are also signed with the station's key (label, transcript, number, type, time, body) and carry the time (±120 s); a phone's scan counts as signed by the guard's scan signature | Done in Core (`SecureChannel.swift`) |
 | Frames and limits: 4-byte big-endian length, 64 KiB at most, refused from the header; 16 connections; 10 s to finish a handshake; one scan at a time per phone | Denial of service (slide 14): huge frames, many idle connections, slow handshakes, a flood of scans | Cheap checks first: frame size from the header, then version, size and type, then time, and signatures last. Each scan must answer the challenge sent with the previous answer, so a phone has one scan in flight | Done in Core (`Frame.swift`, `StationLink.swift`, `PhoneLink.swift`) |
 | Scan reports signed by the guard's phone (ECDSA P-256, `QRR1-SCAN` label) | Modified scans (tampering), "I never did that round" (repudiation) | Same algorithm as the QR codes. The station checks the exact bytes received and never re-encodes the JSON; the label stops a signature being reused for something else | Done in Core (`ScanReport.swift`, `ScanVerifier.swift`), with a software key for tests |
-| Secure Enclave key signing each scan, unlocked by Face ID | | | To do |
+| Secure Enclave key (P-256) signing each handshake and each scan, unlocked by Face ID: access control "private key usage" + "biometry current set", "when unlocked, this device only" | Skipping Face ID (elevation of privilege); a copied or stolen key; "it wasn't me" (repudiation) | The private key is made in the chip and never leaves it: CryptoKit gives an encrypted blob (`dataRepresentation`), kept in the Keychain, that only this iPhone's Secure Enclave can use. The chip checks Face ID at each signature, not an `if` in the app; a new `LAContext` each time, so a Face ID is never reused. "Biometry current set": a face added later stops the key for good, and the guard pairs again. Same algorithm as before (ECDSA P-256), so the station doesn't change | Written (`Guard-iOS/AppSources/GuardKeys.swift`), never built. In Core, tested with a software signer that can be "cancelled" (`GuardControllerTests`) |
 | Nonce + timestamp + counter | Replay of a recorded scan | Timestamp: a recording only works for ±120 s. Nonce: the same scan can't be accepted twice in that window. Counter: old scans are refused for good, and gaps show scans that never arrived. One memory per phone | Done (`ReplayGuard.swift`) |
 | One-time challenge per scan (challenge-response, slide 18): the station sends each phone 16 random bytes, and the guard signs them inside the scan report | Replay of a recorded scan; a scan prepared in advance; a scan made while not connected to the station | The known challenge-response pattern of slide 18, using the guard's existing scan signature: no new crypto. One outstanding challenge per phone (a new one cancels the old one), valid 5 minutes, single use. It is used up as soon as a correctly signed scan presents it, even if a later check refuses the scan, but a scan with a bad signature can't use it up. A challenge is not a secret (useless without the guard's key), so a plain lookup is fine | Done in Core (`ScanChallenges.swift`, `ScanVerifier.swift` check 3). Sent over the secure link: the first one when the phone connects, then one with every scan result (`StationLink.swift`) |
 | Checkpoint serial (8 random bytes, hex) and optional zone (center, radius 5 to 5000 m) inside the station-signed QR payload, and a station-side checkpoint registry | An old printed or photographed code after a regeneration; a deleted checkpoint; a photo of the code scanned somewhere else (spoofing) | Serial and zone are covered by the station's ECDSA signature, so nobody can edit them. The station only accepts checkpoints in its registry with their current serial. Zone check: haversine distance ≤ radius + min(GPS accuracy, 50 m), with 1 mm of slack for rounding; no GPS position at a checkpoint with a zone → refused (fail secure); accuracy worse than 100 m → accepted with a warning. Names and zones are validated when created and when read from a QR code | Done in Core (`Checkpoint.swift`, `CheckpointRegistry.swift`, `GeoDistance.swift`, `ScanVerifier.swift` checks 5 and 6) |
@@ -155,8 +162,9 @@ Cheap checks come before expensive ones (signatures), so a stranger can't make e
   doesn't have to: the station's signature over the transcript already stops any man-in-the-middle. The code
   ties the request on the station's screen to the phone in front of the supervisor.
 - **A lost "approved" message:** the station has registered the phone, but the phone didn't get the answer.
-  The phone app can try a normal connection after a pairing that ended without an answer (phase 4); otherwise
-  the supervisor revokes the phone and pairs it again.
+  The phone app (phase 4) then shows "The station's answer was lost", with "Check with the station" (a
+  normal connection, which works only if the station registered the phone) and "Pair again". Otherwise the
+  supervisor revokes the phone and pairs it again.
 - **Clocks** must be within 2 minutes of each other.
 - **Memory:** Swift doesn't promise to wipe a key from memory when it is dropped. Ephemeral keys are not
   stored after the handshake, but their bytes may stay in memory until reused.
@@ -234,3 +242,115 @@ under another name. With missing keys, new keys are made, and every phone must p
 - **The station's own lines are not signed.** A scan's evidence is (by the guard's phone), but the times
   and refusals the station writes are only as trustworthy as the Mac.
 - **Times are the Mac's clock.**
+
+## Guard app (phase 4)
+
+> The iPhone app's code has never been built: it was written without a Mac. `Guard-iOS/SETUP.md`
+> creates the Xcode project, and `Guard-iOS/MANUAL-TESTS.md` lists the tests to run on an iPhone.
+> Everything in this section that is in Core is unit-tested (`GuardControllerTests`).
+
+### Components
+
+| Component | Where | Role |
+|---|---|---|
+| `GuardController` | Core | The whole phone without screens, camera, GPS or network: pairing, connecting again after any error, and one scan at a time, in a fixed order of checks. Every network event and every tap goes through it; it returns what to do (connect, send, close, read the position) |
+| `PhoneLink` | Core | The phone's side of the secure link (phase 2). `identitySent` tells the controller whether the station has checked this phone |
+| `GuardStore`, `GuardPairing` | Core | Where the pairing and the counter are saved (a protocol: the app's Keychain, the tests' memory). What is read back is checked again: the station's key (65 bytes, on the curve), the names, the counter's size |
+| `GuardEngine` | App, Network | Runs the controller, the `NWConnection` (Bonjour `_qrrounds._tcp`, peer-to-peer Wi-Fi) and a one-second tick on one serial queue. Face ID blocks this queue, never the screen. Callbacks of an older connection are ignored (connection numbers) |
+| `GuardModel` | App, SwiftUI | Starts the app (keys, then saved state), asks for each permission when it is first needed, shows the consent screen, and copies the controller's state to the screens (numbered snapshots, so an older one never replaces a newer one) |
+| `GuardKeys` | App, CryptoKit, Security, LocalAuthentication | The Secure Enclave key; the Simulator's software key (Debug only) |
+| `KeychainGuardStore` | App, Security | The pairing, the counter and the consent, in the Keychain: "when unlocked, this device only", not synchronized |
+| `LocationReader` | App, CoreLocation | One reading per scan (`requestLocation()`), "While Using the App" only, at most 30 s old, 10 s at most |
+| `QRScannerView` | App, AVFoundation, UIKit | The camera; only the code's text is used |
+| `Info.plist`, `PrivacyInfo.xcprivacy` | App | The permission texts (from docs/privacy-gdpr.md), the Bonjour service, the privacy manifest |
+
+### A scan, in order
+
+1. "Scan checkpoint" works only when connected, with the station's challenge, and with no other scan on
+   its way.
+2. The code is checked with the station key pinned at pairing (`CheckpointCode.verify`). A fake code, a
+   code from another station or a damaged code is refused here: no GPS reading, no Face ID, nothing sent.
+3. One GPS reading, if the guard accepted the consent screen and iOS allows it. Otherwise no position.
+4. A checkpoint with a zone and no position: nothing is sent (the station would refuse it anyway).
+5. The next counter (`counter + 1`; it never wraps around).
+6. The scan report: checkpoint code, challenge, position, counter, time.
+7. The signature: Face ID, checked by the Secure Enclave. Cancelled or failed: nothing is sent, the
+   counter doesn't move, and the challenge stays for the next try.
+8. The counter is saved in the Keychain. If that fails, nothing is sent.
+9. The scan leaves. Only then does the phone count it as sent.
+10. The station's answer: accepted (with any warning) or refused (with the reason). If the connection
+    ends first, or no answer comes in 10 seconds, the guard is told the scan may not count and to scan
+    again, and the phone connects again.
+
+Why this order:
+
+- The free, local check (the code's signature) comes before anything that costs the guard something or
+  touches their privacy: a fake code never gets a position or a Face ID prompt. A guard who never sees
+  Face ID for a fake code isn't trained to approve anything that shows up.
+- Face ID comes last before sending, so the guard approves the exact scan that leaves.
+- The counter is saved **before** the scan leaves: if the app is killed right after sending, it never
+  uses that number again (the station would refuse a reused number as a replay). A cancelled Face ID
+  uses no number.
+- One scan at a time matches the station's one challenge per phone.
+
+### Connections
+
+- A paired phone connects when the app opens. Finding the station and opening the connection: 15 s at
+  most; the handshake: 10 s (it asks for Face ID).
+- Any error closes the connection. The next one is new, with a new handshake: after 2, 4, 8, 16, then
+  every 30 seconds, and only while the app is on screen (no background mode).
+- The phone waits for the guard to tap Connect, instead of trying again on its own, when:
+  - Face ID was cancelled during the handshake (the guard said no);
+  - the station closed the connection right after checking the phone (within its 10 s): it refused the
+    phone, which may have been revoked. Nothing the phone can do changes that, and trying again every 30
+    seconds would show Face ID again and again.
+- A close after the station's 10 seconds means Face ID was too slow: the phone tries again normally.
+- Pairing: the comparison code shows; the pairing (with the counter at 0) is saved only when the station
+  says the supervisor approved, and before anything else. A rejected pairing saves nothing. A lost answer
+  shows "The station's answer was lost" (see the secure link's known limits).
+
+### Permissions and data (least privilege)
+
+| What | When it is asked | If refused |
+|---|---|---|
+| Camera | The first scan (pairing code or checkpoint) | No scan; the app says where to turn it on |
+| Local network | The first connection (iOS asks by itself) | No connection; the app says where to turn it on |
+| Face ID | The first signature (the first handshake) | Nothing is signed: no connection, no scan |
+| Location, "While Using the App" only | The first checkpoint scan, **after** the consent screen (docs/privacy-gdpr.md, section 7) | No position: nothing is sent at a checkpoint with a zone; elsewhere the scan is accepted with a warning |
+
+- No "Always" location, no background mode: nothing runs when the app isn't on screen.
+- Everything the app keeps is in the Keychain ("when unlocked, this device only", not synchronized). It
+  writes no files and uses no `UserDefaults` (a required-reason API: none is used, see the privacy manifest).
+- The app switcher shows a cover; no text can be copied; the system log marks values private.
+- Settings › Unpair deletes the key, the pairing, the counter and the consent.
+
+### Limits
+
+| Limit | Value | Where |
+|---|---|---|
+| Time to find the station and open the connection | 15 s | `GuardController.connectTimeout` |
+| Time for the handshake | 10 s | `Handshake.timeout` |
+| Time for the station's answer to a scan | 10 s | `GuardController.answerTimeout` |
+| Waits before connecting again | 2, 4, 8, 16, then 30 s | `GuardController.retryDelays` |
+| Scans on their way | 1 | `GuardController.scan`, `PhoneLink` |
+| A position's age, time to get one | 30 s, 10 s | `LocationReader.swift` |
+
+### Known limits
+
+- **Never built.** The app has not been compiled or run; `Guard-iOS/SETUP.md` has a first-build checklist.
+- **The guard's name is typed on the phone** at pairing, and kept in the phone's Keychain with the pairing.
+  The supervisor sees it before approving. docs/privacy-gdpr.md (section 2) says it is typed on the
+  station and kept only there: the doc or the app has to change (team decision).
+- **A station that closes the connection for another reason** (a crash) within 10 seconds of a handshake
+  is taken for a refusal: the guard taps Connect.
+- **A connection that dies without a sound while idle** is noticed at the next scan (no answer in 10 s):
+  that scan may not count, and the guard scans again once connected.
+- **Back from the background**, a scan that was waiting for its answer may be shown as "may not count"
+  even if the answer is on its way: the guard scans again (the safe direction).
+- **Deleting the app may not delete its Keychain items** (iOS doesn't promise either way): the guide says
+  to unpair first.
+- **Face ID set up again** (a face added or reset) stops the key for good: the guard unpairs, the
+  supervisor revokes the old phone, and they pair again.
+- **A free Apple ID** installs the app for 7 days only; then it is installed again from Xcode.
+- **GPS can be faked** on a jailbroken phone or with a GPS spoofer; there is no jailbreak detection and no
+  App Attest (J1, Elevation of privilege).
