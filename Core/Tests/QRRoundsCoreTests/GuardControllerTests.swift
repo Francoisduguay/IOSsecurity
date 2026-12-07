@@ -417,6 +417,46 @@ final class GuardControllerTests: XCTestCase {
         }
     }
 
+    /// A connection can die without either side noticing (Wi-Fi gone, the TCP connection still open).
+    /// A scan without an answer after 10 seconds is in doubt: the phone says so, closes the
+    /// connection and connects again with a new handshake. Otherwise "Scan checkpoint" would wait for
+    /// good.
+    func testScanWithoutAnAnswerIsGivenUp() throws {
+        let world = try GuardWorld()
+        let gate = try world.station.addCheckpoint(name: "Gate")
+        try world.pair()
+        let code = try world.checkpointCode(gate.id)
+
+        world.holdToStation = true
+        world.phoneDoes { $0.scan(code: code) }
+        world.phoneDoes { $0.positionRead(nil) }
+        world.clock.advance(by: Double(GuardController.answerTimeout))
+        world.tick()
+        XCTAssertEqual(world.phone.status, .scanning(checkpoint: "Gate"), "10 seconds are allowed")
+
+        world.clock.advance(by: 1)
+        world.tick()
+        XCTAssertEqual(world.phone.lastOutcome, .noAnswer(
+            "The connection ended before the station answered: this scan may not count. Scan Gate again when connected."))
+        XCTAssertEqual(world.phone.problem, "The station didn't answer the scan within 10 seconds, so the connection "
+            + "is in doubt. The phone will connect again.")
+        guard case .disconnected(retryAt: .some) = world.phone.status else {
+            return XCTFail("tries again on its own")
+        }
+        XCTAssertNil(world.lastStationScan, "the scan was lost with the connection")
+
+        world.holdToStation = false
+        world.clock.advance(by: 2)
+        world.tick()
+        XCTAssertEqual(world.phone.status, .ready, "a new connection, with a new handshake")
+        world.phoneDoes { $0.scan(code: code) }
+        world.phoneDoes { $0.positionRead(nil) }
+        guard case .accepted = world.phone.lastOutcome else {
+            return XCTFail("scanned again")
+        }
+        XCTAssertEqual(world.phone.counter, 2, "the lost scan's counter is never used again")
+    }
+
     /// After a restart the phone goes on with its saved counter. A phone that lost its counter would
     /// have its scans refused as replays: that's why it is saved.
     func testRestartKeepsTheCounter() throws {
