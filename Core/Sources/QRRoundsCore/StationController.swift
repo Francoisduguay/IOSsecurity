@@ -9,6 +9,23 @@ public enum NetworkCommand: Equatable {
     case close(ConnectionID)
 }
 
+extension NetworkCommand {
+    /// The same commands with every send replaced by a close of its connection. When the station
+    /// can't save an accepted scan, the app runs these instead: the phone is never told "accepted"
+    /// for a scan that isn't on disk (fail secure). It reconnects, and the guard scans again.
+    public static func withoutAnswers(_ commands: [NetworkCommand]) -> [NetworkCommand] {
+        var closed = Set<ConnectionID>()
+        return commands.compactMap { command in
+            let id: ConnectionID
+            switch command {
+            case let .send(_, to: connection), let .close(connection):
+                id = connection
+            }
+            return closed.insert(id).inserted ? .close(id) : nil
+        }
+    }
+}
+
 /// A pairing waiting for the supervisor: show the guard's name and the comparison code, with
 /// Approve and Reject.
 public struct PendingPairing: Equatable, Identifiable, Sendable {
@@ -58,6 +75,10 @@ public struct StationController {
     public private(set) var pendingPairings: [PendingPairing] = []
     /// True when something changed since the last `markSaved()`: save `backup`.
     public private(set) var hasUnsavedChanges = false
+    /// True when a scan was accepted since the last `markSaved()`. Then the app saves `backup` before
+    /// it runs the commands: a scan the phone is told is accepted is already on disk, with its
+    /// evidence (repudiation). Other changes can wait for the next second's save.
+    public private(set) var hasUnsavedScans = false
     /// Connections refused since the station started (the log counts the extra ones per minute).
     public private(set) var refusedConnections = 0
     private var lastRetention: Date
@@ -130,6 +151,7 @@ public struct StationController {
     /// `backup` was saved.
     public mutating func markSaved() {
         hasUnsavedChanges = false
+        hasUnsavedScans = false
     }
 
     // MARK: Network
@@ -397,6 +419,7 @@ public struct StationController {
                                             checkpointName: scan.checkpoint.name,
                                             warnings: scan.warnings.map(\.description), round: roundNumber,
                                             evidence: scan.signedScan)))
+            hasUnsavedScans = true
             if let current = round, current.isRunning, current.missed.isEmpty {
                 endRound(.completed)
             }

@@ -447,6 +447,39 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(app.controller.round?.visits.map(\.guardID), [oneID])
     }
 
+    /// An accepted scan is saved before the phone hears "accepted" (the app saves first when
+    /// `hasUnsavedScans` is true). Other changes wait for the next second's save.
+    func testAcceptedScansAreSavedBeforeTheAnswer() throws {
+        let app = try makeApp()
+        let gate = try app.controller.addCheckpoint(name: "Gate")
+        let id = try app.pair(guardOne)
+        XCTAssertTrue(app.controller.hasUnsavedChanges)
+        XCTAssertFalse(app.controller.hasUnsavedScans)
+        app.controller.markSaved()
+
+        try app.scan(on: id, gate.id, signer: guardOne, counter: 1)
+        XCTAssertEqual(app.scanRecords.count, 1)
+        XCTAssertTrue(app.controller.hasUnsavedScans)
+        XCTAssertTrue(app.controller.hasUnsavedChanges)
+        app.controller.markSaved()
+        XCTAssertFalse(app.controller.hasUnsavedScans)
+        XCTAssertFalse(app.controller.hasUnsavedChanges)
+
+        // A refused scan (the same counter again) is logged, but needs no save before the answer.
+        try app.scan(on: id, gate.id, signer: guardOne, counter: 1)
+        XCTAssertEqual(app.scanRecords.count, 1)
+        XCTAssertTrue(app.controller.hasUnsavedChanges)
+        XCTAssertFalse(app.controller.hasUnsavedScans)
+    }
+
+    /// When the save fails, the answers become closes: no "accepted" for a scan that isn't on disk.
+    func testAnswersAreWithheldWhenTheScanCantBeSaved() {
+        let commands: [NetworkCommand] = [.send(Data([1]), to: 4), .send(Data([2]), to: 4), .close(7),
+                                          .send(Data([3]), to: 7), .send(Data([4]), to: 9)]
+        XCTAssertEqual(NetworkCommand.withoutAnswers(commands), [.close(4), .close(7), .close(9)])
+        XCTAssertEqual(NetworkCommand.withoutAnswers([]), [])
+    }
+
     /// A revoked phone's guard keeps their rights: still named from the log, until their entries are
     /// deleted.
     func testRevokedGuardsAreStillNamedFromTheLog() throws {
