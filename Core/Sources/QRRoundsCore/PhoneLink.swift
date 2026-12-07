@@ -82,6 +82,18 @@ public struct PhoneLink {
         return false
     }
 
+    /// True once the station's hello passed its checks and the guard's signed identity was sent,
+    /// until the link fails. If the station closes the connection after that and before any
+    /// challenge, it refused this phone (revoked, or never approved).
+    public var identitySent: Bool {
+        switch state {
+        case .awaitingApproval, .connected:
+            return true
+        case .notStarted, .awaitingStationHello, .closed:
+            return false
+        }
+    }
+
     /// Starts the handshake: returns the Hello to send.
     public mutating func start() -> [PhoneAction] {
         guard case .notStarted = state else {
