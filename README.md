@@ -9,11 +9,11 @@ The Mac verifies everything and shows a live round log.
 
 | Role | Name |
 |---|---|
-| Project lead | |
-| Security architect | Maria Khvatova |
-| iOS developer | |
+| Project lead | Jesy Crouvisier |
+| Security architect | Francois Duguay, Maria Khvatova |
+| iOS developer | Yahya Hijazi |
 | macOS developer | |
-| Red team (rotates each milestone) | |
+| Red team (rotates each milestone) | Soyer Sunny |
 
 ## Repository layout
 
