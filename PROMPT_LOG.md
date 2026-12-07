@@ -237,8 +237,9 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   (`swiftc -parse` on Linux; SwiftUI and the Apple frameworks can't be type-checked there).
 - Mutation check: 33 mutants on phase 4's checks. 31 caught by a failing test, 1 by a crash (without the
   counter's upper-bound check, the addition overflows and traps), 1 left: the saved station key's length
-  check (65 bytes), which swift-crypto makes redundant by refusing other lengths itself. Kept for Apple's
-  CryptoKit, which also reads the compressed form: to check on the Mac.
+  check (65 bytes), which swift-crypto makes redundant by refusing other lengths itself. Kept: Apple's
+  CryptoKit is another implementation and may accept other forms (the compressed one); on a Mac, the
+  test's compressed-key case would catch that.
 - What went wrong, and how it was fixed:
   - The comparison code shows when the phone's identity leaves, so a test reusing a pairing code got
     "answer lost" instead of "refused". The controller couldn't tell a refusal from a lost connection:
