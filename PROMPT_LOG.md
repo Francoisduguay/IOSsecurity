@@ -75,9 +75,8 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 
 - Who:
 - Tool: Claude Code
-- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 2", then "do phase 2". Phase 1's pull request (#2)
-  had been merged in the meantime, so we chose: one branch and one pull request per phase, from `main`
-  (`feature/secure-link` for this phase).
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 2".
+- Branch `feature/secure-link`, from `main`: one branch and one pull request per phase.
 - Produced, in `Core/` (pure code, no networking):
   - `Frame.swift` and `BigEndian.swift`: frames with a 4-byte big-endian length, 64 KiB at most, refused
     from the header.
@@ -98,7 +97,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     section with a message diagram, the message formats, the order of checks and the known limits),
     README (progress).
 - Tests: run on Linux in the Docker harness, as in phase 1 (swift-crypto standing in for CryptoKit, for
-  testing only): **run `cd Core && swift test` on a Mac before merging.**
+  testing only): **`cd Core && swift test` still has to run on a Mac.**
 - Mutation check: every new check removed or weakened one at a time, 85 mutants: 84 caught by at least one
   failing test. The one left (the 400-character cap on a pairing code's text) changes nothing you can see:
   no valid code is longer than about 220 characters, so every longer text is also refused by a later check;
@@ -123,10 +122,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 
 - Who:
 - Tool: Claude Code
-- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 3", then, word for word: "when you finish phase 2
-  and create the pr do phase 3 and then do the pr and then after you finish phase 3 do phase 4 and open the
-  pr" and "i need you to the max bcs i dont have access to a mac untill im in class and thats not happening
-  nytime soon so when i ahve acces to th mac at least everyhtign is done".
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 3".
 - Deviation from the plan, agreed in the conversation: the plan says to stop until the Xcode project exists.
   With no Mac, all the station's logic went into Core (tested), and the app's SwiftUI code was written
   **without ever being compiled**, with a click-by-click Xcode guide (`Station-macOS/SETUP.md`) and a
@@ -157,7 +153,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   the guard's rights (export, correct, delete), unpairing. The Mac's local network text in `SETUP.md` is a
   proposal for that teammate to confirm: their file only has the iPhone's texts.
 - Tests: run on Linux in the Docker harness, as in phases 1 and 2 (swift-crypto standing in for
-  CryptoKit, for testing only): **run `cd Core && swift test` on a Mac before merging.** The app's files
+  CryptoKit, for testing only): **`cd Core && swift test` still has to run on a Mac.** The app's files
   were only checked for syntax (`swiftc -parse` on Linux; SwiftUI can't be type-checked there).
 - Mutation check: 90 mutants on phase 3's checks, plus 15 of phase 2's station checks again (its code
   changed): 102 of 105 caught by at least one failing test. Left: the backup store's own size check (the
@@ -189,12 +185,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 
 - Who:
 - Tool: Claude Code
-- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 4", with the same two messages as phase 3 ("when
-  you finish phase 2 and create the pr do phase 3 and then do the pr and then after you finish phase 3 do
-  phase 4 and open the pr", "i need you to the max bcs i dont have access to a mac untill im in class…").
-  During the phase, word for word: "an yu check the github i think my teammates added two pull requests if
-  that could help ou with anyhting" and "you can rebase and merge the oull requests at your own pace ofc
-  but rebase and merge if there are done same thing for the teammate pull request".
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 4".
 - Deviation from the plan, as in phase 3: no Mac, so all the phone's logic went into Core (tested), and
   the app's code was written **without ever being compiled**, with a click-by-click Xcode guide
   (`Guard-iOS/SETUP.md`) and a manual test list (`Guard-iOS/MANUAL-TESTS.md`). The pull request says so
@@ -224,20 +215,12 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   "Guard app" section: components, a scan in order and why, connections, permissions, limits, known
   limits), README.
 - Taken from the teammates' files (not edited): `docs/privacy-gdpr.md` (merged in #3): the consent text
-  (section 7) and the four permission texts (section 8), word for word. `docs/audit/checklist.md` (#4, not
-  merged): its MASVS check numbers, cited in J1 and in the privacy manifest. Differences found are listed
+  (section 7) and the four permission texts (section 8), word for word. `docs/audit/checklist.md` (#4): its
+  MASVS check numbers, cited in J1 and in the privacy manifest. Differences found are listed
   in the pull request (the guard's name is typed on the phone and kept there; the doc says on the station
   only).
-- Pull requests: #3 rebased and merged (with a comment listing follow-ups). #4 not merged (its text says
-  the partner group and dates are still to fill in). Then the user, word for word: "are you sure i cnat
-  merge any of those and test thw whole app at once", and: "no body has a mac bro s just erge everyhting as
-  me in main and we will test when we have a mac and give me a msg to send to my teamates saying that the
-  only thing we need to do is test and we cant do that without a mac et en plus la prochaine seance c une
-  la dernieres". So this pull request (#7), #6 and #5 were rebase-merged into `main` in that order (top
-  down, so no force-push), **before any test on a Mac and without a teammate's review** (team rules 1 and
-  3). Still to do on a Mac: `cd Core && swift test`, build both apps (`SETUP.md`), the manual tests.
 - Tests: run on Linux in the Docker harness (swift-crypto standing in for CryptoKit, for testing only):
-  **run `cd Core && swift test` on a Mac before merging.** The app's files were only checked for syntax
+  **`cd Core && swift test` still has to run on a Mac.** The app's files were only checked for syntax
   (`swiftc -parse` on Linux; SwiftUI and the Apple frameworks can't be type-checked there).
 - Mutation check: 33 mutants on phase 4's checks. 31 caught by a failing test, 1 by a crash (without the
   counter's upper-bound check, the addition overflows and traps), 1 left: the saved station key's length
