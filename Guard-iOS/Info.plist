@@ -3,12 +3,15 @@
 <!--
   QR Rounds Guard: the permission texts, in one place. Xcode merges this file with the keys it generates
   (Guard-iOS/SETUP.md, "Info.plist File"). The texts are the ones in docs/privacy-gdpr.md, section 8,
-  word for word: change them there and here together.
+  word for word: change them there and here together. The display name "QR Rounds" is the name iOS shows
+  under the icon, in its permission prompts and in Settings; the app's texts say "Settings › QR Rounds".
   On purpose, there is NO NSLocationAlwaysAndWhenInUseUsageDescription and NO UIBackgroundModes: the app
   can't ask for the position in the background, and doesn't run there.
 -->
 <plist version="1.0">
 <dict>
+	<key>CFBundleDisplayName</key>
+	<string>QR Rounds</string>
 	<key>NSCameraUsageDescription</key>
 	<string>La caméra sert uniquement à lire le QR code du point de contrôle. Aucune photo n'est enregistrée.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
