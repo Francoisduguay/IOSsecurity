@@ -3,184 +3,315 @@ import CryptoKit
 import QRRoundsCore
 
 /// Station side: every way a scan can be refused, and the scans that must be accepted.
+/// Checks 5 and 6 (registry and zone) are in `ScanVerifierZoneTests`.
 final class ScanVerifierTests: XCTestCase {
     private static let office = GeoFix(latitude: 48.8566, longitude: 2.3522, accuracyMeters: 8)
-    private let stationKey = P256.Signing.PrivateKey()
+    private let clock = TestClock(Date(timeIntervalSince1970: 1_800_000_000))
+    private lazy var station = TestStation(clock: clock)
     private let phone = SoftwareSigner()
-    /// A made-up checkpoint, without a zone.
+
+    override func setUpWithError() throws {
+        try station.registry.add(name: "Main entrance")
+    }
+
+    /// The station's checkpoint, without a zone.
     private func entrance() throws -> Checkpoint {
-        try Checkpoint(id: "CP-01", name: "Main entrance", serial: "0123456789abcdef")
-    }
-    /// Fixed station clock.
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
-
-    private func makeStation() -> ScanVerifier {
-        let fixedNow = now
-        return ScanVerifier(stationKey: stationKey.publicKey, now: { fixedNow })
+        try XCTUnwrap(station.registry.checkpoint(id: "CP-1"))
     }
 
-    /// An honest phone scanning a genuine QR code.
+    private func entranceCode() throws -> String {
+        try station.code(for: entrance())
+    }
+
+    /// An honest phone: gets a fresh challenge from the station, then scans the entrance's genuine code.
     private func scan(counter: UInt64, location: GeoFix? = office, at time: Date? = nil,
                       by signer: SoftwareSigner? = nil) throws -> SignedScan {
-        let code = try CheckpointCode.make(for: try entrance(), signingKey: stationKey)
-        let draft = try ScanDraft.make(checkpointCode: code, stationKey: stationKey.publicKey,
-                                       location: location, counter: counter, now: time ?? now)
-        return try draft.signed(with: signer ?? phone)
+        let signer = signer ?? phone
+        let draft = try ScanDraft.make(checkpointCode: entranceCode(), stationKey: station.key.publicKey,
+                                       challenge: station.challenge(for: signer), location: location,
+                                       counter: counter, now: time ?? clock.now)
+        return try draft.signed(with: signer)
     }
 
-    /// A hacked phone: builds any report it wants and signs it correctly, skipping its own checks.
-    private func hackedPhoneSigns(_ report: ScanReport) throws -> SignedScan {
-        let bytes = try JSONEncoder().encode(report)
-        return SignedScan(report: bytes, signature: try phone.signature(for: Data("QRR1-SCAN\u{0}".utf8) + bytes))
+    /// A report as a hacked phone can build it: genuine unless told otherwise, dated now.
+    private func report(counter: UInt64, challenge: Data?, code: String? = nil, nonce: Data? = nil,
+                        version: Int = ScanReport.currentVersion) throws -> ScanReport {
+        ScanReport(version: version, checkpointCode: try code ?? entranceCode(), scannedAtMillis: clock.millis,
+                   location: Self.office, nonce: nonce ?? Data((0..<16).map { _ in UInt8.random(in: 0...255) }),
+                   counter: counter, challenge: challenge)
     }
 
-    private func genuineReport(counter: UInt64) throws -> ScanReport {
-        ScanReport(checkpointCode: try CheckpointCode.make(for: try entrance(), signingKey: stationKey),
-                   scannedAtMillis: 1_800_000_000_000, location: Self.office,
-                   nonce: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), counter: counter)
-    }
-
-    private func rejection(_ verdict: ScanVerdict) -> ScanRejection? {
-        if case .rejected(let reason) = verdict { return reason }
-        return nil
-    }
-
-    private func accepted(_ verdict: ScanVerdict) -> AcceptedScan? {
-        if case .accepted(let scan) = verdict { return scan }
-        return nil
+    /// A genuine-looking code for our checkpoint, signed by a fake station.
+    private func fakeCode() throws -> String {
+        try CheckpointCode.make(for: entrance(), signingKey: P256.Signing.PrivateKey())
     }
 
     // MARK: Accepted
 
     func testGenuineScanIsAccepted() throws {
-        var station = makeStation()
-        let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 1), guardKey: phone.publicKey)))
+        let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 1), from: phone)))
         XCTAssertEqual(result.checkpoint, try entrance())
         XCTAssertEqual(result.report.location, Self.office)
         XCTAssertEqual(result.warnings, [])
     }
 
     func testScanWithoutGPSIsAcceptedWithWarning() throws {
-        var station = makeStation()
-        let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 1, location: nil),
-                                                           guardKey: phone.publicKey)))
+        let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 1, location: nil), from: phone)))
         XCTAssertEqual(result.warnings, [.noLocation])
     }
 
     /// Scans 2 and 3 never arrived: scan 4 is accepted, and the log says 2 are missing.
     func testCounterGapIsAcceptedWithWarning() throws {
-        var station = makeStation()
-        XCTAssertNotNil(accepted(station.verify(try scan(counter: 1), guardKey: phone.publicKey)))
-        let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 4), guardKey: phone.publicKey)))
+        XCTAssertNotNil(accepted(station.verify(try scan(counter: 1), from: phone)))
+        let result = try XCTUnwrap(accepted(station.verify(try scan(counter: 4), from: phone)))
         XCTAssertEqual(result.warnings, [.skippedCounters(2)])
     }
 
     /// Each phone has its own counter: phone B's scan 1 is not a replay of phone A's scan 1.
     func testTwoPhonesKeepSeparateCounters() throws {
-        var station = makeStation()
         let phoneB = SoftwareSigner()
-        XCTAssertNotNil(accepted(station.verify(try scan(counter: 1), guardKey: phone.publicKey)))
-        XCTAssertNotNil(accepted(station.verify(try scan(counter: 1, by: phoneB), guardKey: phoneB.publicKey)))
-        XCTAssertNotNil(accepted(station.verify(try scan(counter: 2), guardKey: phone.publicKey)))
-        XCTAssertEqual(rejection(station.verify(try scan(counter: 1, by: phoneB), guardKey: phoneB.publicKey)),
-                       .counterRollback)
+        XCTAssertNotNil(accepted(station.verify(try scan(counter: 1), from: phone)))
+        XCTAssertNotNil(accepted(station.verify(try scan(counter: 1, by: phoneB), from: phoneB)))
+        XCTAssertNotNil(accepted(station.verify(try scan(counter: 2), from: phone)))
+        XCTAssertEqual(rejection(station.verify(try scan(counter: 1, by: phoneB), from: phoneB)), .counterRollback)
     }
 
     // MARK: Tampering and spoofing
 
     /// Tampering: the GPS position is moved after signing, the signature is kept.
     func testReportChangedAfterSigningIsRejected() throws {
-        var station = makeStation()
         let genuine = try scan(counter: 1)
         let report = try JSONDecoder().decode(ScanReport.self, from: genuine.report)
         let moved = ScanReport(checkpointCode: report.checkpointCode, scannedAtMillis: report.scannedAtMillis,
                                location: GeoFix(latitude: 48.9000, longitude: 2.3522, accuracyMeters: 8),
-                               nonce: report.nonce, counter: report.counter)
+                               nonce: report.nonce, counter: report.counter, challenge: report.challenge)
         let tampered = SignedScan(report: try JSONEncoder().encode(moved), signature: genuine.signature)
-        XCTAssertEqual(rejection(station.verify(tampered, guardKey: phone.publicKey)), .badSignature)
+        XCTAssertEqual(rejection(station.verify(tampered, from: phone)), .badSignature)
+    }
+
+    /// Tampering: a fresh challenge is swapped into a recorded scan; the signature no longer matches.
+    func testChallengeChangedAfterSigningIsRejected() throws {
+        let genuine = try scan(counter: 1)
+        let report = try JSONDecoder().decode(ScanReport.self, from: genuine.report)
+        let swapped = ScanReport(checkpointCode: report.checkpointCode, scannedAtMillis: report.scannedAtMillis,
+                                 location: report.location, nonce: report.nonce, counter: report.counter,
+                                 challenge: station.challenge(for: phone))
+        let tampered = SignedScan(report: try JSONEncoder().encode(swapped), signature: genuine.signature)
+        XCTAssertEqual(rejection(station.verify(tampered, from: phone)), .badSignature)
     }
 
     /// Spoofing: a colleague's phone signs the scan, but it is sent as this guard's scan.
     func testScanSignedByAnotherPhoneIsRejected() throws {
-        var station = makeStation()
         let otherPhone = SoftwareSigner()
-        XCTAssertEqual(rejection(station.verify(try scan(counter: 1, by: otherPhone), guardKey: phone.publicKey)),
-                       .badSignature)
+        XCTAssertEqual(rejection(station.verify(try scan(counter: 1, by: otherPhone), from: phone)), .badSignature)
     }
 
     /// Domain separation: a signature over the bare report, without the "QRR1-SCAN" label, does not count.
     func testSignatureWithoutScanLabelIsRejected() throws {
-        var station = makeStation()
-        let bytes = try JSONEncoder().encode(try genuineReport(counter: 1))
+        let bytes = try JSONEncoder().encode(try report(counter: 1, challenge: station.challenge(for: phone)))
         let unlabeled = SignedScan(report: bytes, signature: try phone.signature(for: bytes))
-        XCTAssertEqual(rejection(station.verify(unlabeled, guardKey: phone.publicKey)), .badSignature)
+        XCTAssertEqual(rejection(station.verify(unlabeled, from: phone)), .badSignature)
     }
 
     /// A hacked phone skips its own QR check and signs a scan of a fake checkpoint code.
     func testHackedPhoneWithFakeCheckpointIsRejected() throws {
-        var station = makeStation()
-        let fakeCode = try CheckpointCode.make(for: try entrance(), signingKey: P256.Signing.PrivateKey())
-        let report = ScanReport(checkpointCode: fakeCode, scannedAtMillis: 1_800_000_000_000,
-                                location: Self.office, nonce: Data(repeating: 7, count: 16), counter: 1)
-        XCTAssertEqual(rejection(station.verify(try hackedPhoneSigns(report), guardKey: phone.publicKey)),
-                       .forgedCheckpoint)
+        let forged = try phone.hackedSign(try report(counter: 1, challenge: station.challenge(for: phone),
+                                                     code: fakeCode()))
+        XCTAssertEqual(rejection(station.verify(forged, from: phone)), .forgedCheckpoint)
     }
 
     /// A refused scan is still used up: sending the same bytes again does not get a second try.
     func testRefusedScanCannotBeRetried() throws {
-        var station = makeStation()
-        let fakeCode = try CheckpointCode.make(for: try entrance(), signingKey: P256.Signing.PrivateKey())
-        let forged = try hackedPhoneSigns(ScanReport(checkpointCode: fakeCode, scannedAtMillis: 1_800_000_000_000,
-                                                     location: Self.office, nonce: Data(repeating: 7, count: 16),
-                                                     counter: 1))
-        XCTAssertEqual(rejection(station.verify(forged, guardKey: phone.publicKey)), .forgedCheckpoint)
-        XCTAssertEqual(rejection(station.verify(forged, guardKey: phone.publicKey)), .replayedNonce)
+        let forged = try phone.hackedSign(try report(counter: 1, challenge: station.challenge(for: phone),
+                                                     code: fakeCode()))
+        XCTAssertEqual(rejection(station.verify(forged, from: phone)), .forgedCheckpoint)
+        XCTAssertEqual(rejection(station.verify(forged, from: phone)), .replayedNonce)
     }
 
     // MARK: Malformed reports
 
     func testImpossibleLatitudeIsRejected() throws {
-        var station = makeStation()
         let badGPS = GeoFix(latitude: 200, longitude: 2.3522, accuracyMeters: 8)
-        XCTAssertEqual(rejection(station.verify(try scan(counter: 1, location: badGPS), guardKey: phone.publicKey)),
-                       .malformedReport)
+        XCTAssertEqual(rejection(station.verify(try scan(counter: 1, location: badGPS), from: phone)), .malformedReport)
     }
 
+    /// Unknown versions are refused, and so is version 1 (from before challenges existed).
     func testUnknownVersionIsRejected() throws {
-        var station = makeStation()
-        let genuine = try genuineReport(counter: 1)
-        let report = ScanReport(version: 2, checkpointCode: genuine.checkpointCode,
-                                scannedAtMillis: genuine.scannedAtMillis, location: genuine.location,
-                                nonce: genuine.nonce, counter: genuine.counter)
-        XCTAssertEqual(rejection(station.verify(try hackedPhoneSigns(report), guardKey: phone.publicKey)),
-                       .malformedReport)
+        for version in [ScanReport.currentVersion + 1, 1, 0] {
+            let scan = try phone.hackedSign(try report(counter: 1, challenge: station.challenge(for: phone),
+                                                       version: version))
+            XCTAssertEqual(rejection(station.verify(scan, from: phone)), .malformedReport, "version \(version)")
+        }
+    }
+
+    /// Input sizes are checked: the nonce and the challenge are exactly 16 bytes.
+    func testRandomFieldsOfTheWrongSizeAreRejected() throws {
+        for nonce in [Data(), Data(repeating: 1, count: 8), Data(repeating: 1, count: 17)] {
+            let scan = try phone.hackedSign(try report(counter: 1, challenge: station.challenge(for: phone),
+                                                       nonce: nonce))
+            XCTAssertEqual(rejection(station.verify(scan, from: phone)), .malformedReport, "nonce: \(nonce.count) bytes")
+        }
+        for challenge in [Data(), Data(repeating: 1, count: 15), Data(repeating: 1, count: 4_096)] {
+            let scan = try phone.hackedSign(try report(counter: 1, challenge: challenge))
+            XCTAssertEqual(rejection(station.verify(scan, from: phone)), .malformedReport,
+                           "challenge: \(challenge.count) bytes")
+        }
     }
 
     // MARK: Replay
 
     func testSameScanTwiceIsRejected() throws {
-        var station = makeStation()
         let once = try scan(counter: 1)
-        XCTAssertNotNil(accepted(station.verify(once, guardKey: phone.publicKey)))
-        XCTAssertEqual(rejection(station.verify(once, guardKey: phone.publicKey)), .replayedNonce)
+        XCTAssertNotNil(accepted(station.verify(once, from: phone)))
+        XCTAssertEqual(rejection(station.verify(once, from: phone)), .replayedNonce)
     }
 
     func testCounterNotIncreasingIsRejected() throws {
-        var station = makeStation()
-        XCTAssertNotNil(accepted(station.verify(try scan(counter: 5), guardKey: phone.publicKey)))
-        XCTAssertEqual(rejection(station.verify(try scan(counter: 5), guardKey: phone.publicKey)), .counterRollback)
-        XCTAssertEqual(rejection(station.verify(try scan(counter: 3), guardKey: phone.publicKey)), .counterRollback)
+        XCTAssertNotNil(accepted(station.verify(try scan(counter: 5), from: phone)))
+        XCTAssertEqual(rejection(station.verify(try scan(counter: 5), from: phone)), .counterRollback)
+        XCTAssertEqual(rejection(station.verify(try scan(counter: 3), from: phone)), .counterRollback)
     }
 
     func testTenMinuteOldScanIsRejected() throws {
-        var station = makeStation()
-        let old = try scan(counter: 1, at: now.addingTimeInterval(-600))
-        XCTAssertEqual(rejection(station.verify(old, guardKey: phone.publicKey)), .staleTimestamp)
+        let old = try scan(counter: 1, at: clock.now.addingTimeInterval(-600))
+        XCTAssertEqual(rejection(station.verify(old, from: phone)), .staleTimestamp)
     }
 
     func testScanDatedInTheFutureIsRejected() throws {
-        var station = makeStation()
-        let future = try scan(counter: 1, at: now.addingTimeInterval(600))
-        XCTAssertEqual(rejection(station.verify(future, guardKey: phone.publicKey)), .staleTimestamp)
+        let future = try scan(counter: 1, at: clock.now.addingTimeInterval(600))
+        XCTAssertEqual(rejection(station.verify(future, from: phone)), .staleTimestamp)
+    }
+
+    // MARK: Challenge-response (slide 18)
+
+    func testScanWithoutChallengeIsRejected() throws {
+        _ = station.challenge(for: phone)
+        let scan = try phone.hackedSign(try report(counter: 1, challenge: nil))
+        XCTAssertEqual(rejection(station.verify(scan, from: phone)), .missingChallenge)
+    }
+
+    /// A scan prepared in advance can't know the challenge.
+    func testMadeUpChallengeIsRejected() throws {
+        _ = station.challenge(for: phone)
+        let scan = try phone.hackedSign(try report(counter: 1, challenge: Data(repeating: 42, count: 16)))
+        XCTAssertEqual(rejection(station.verify(scan, from: phone)), .unknownChallenge)
+    }
+
+    /// Single use: a new scan (new nonce, next counter) answering an already answered challenge is refused.
+    func testChallengeCannotBeReused() throws {
+        let challenge = station.challenge(for: phone)
+        XCTAssertNotNil(accepted(station.verify(try phone.hackedSign(try report(counter: 1, challenge: challenge)),
+                                                from: phone)))
+        let again = try phone.hackedSign(try report(counter: 2, challenge: challenge))
+        XCTAssertEqual(rejection(station.verify(again, from: phone)), .usedChallenge)
+    }
+
+    /// Valid for 5 minutes: at exactly 300 s the scan counts, after that it does not.
+    func testChallengeExpiresAfterFiveMinutes() throws {
+        let onTime = station.challenge(for: phone)
+        clock.advance(by: 300)
+        XCTAssertNotNil(accepted(station.verify(try phone.hackedSign(try report(counter: 1, challenge: onTime)),
+                                                from: phone)))
+
+        let late = station.challenge(for: phone)
+        clock.advance(by: 301)
+        let scan = try phone.hackedSign(try report(counter: 2, challenge: late))
+        XCTAssertEqual(rejection(station.verify(scan, from: phone)), .expiredChallenge)
+    }
+
+    /// A challenge sent to phone B can't be used by phone A, and B's copy is cancelled (it leaked).
+    func testChallengeOfAnotherPhoneIsRejected() throws {
+        let phoneB = SoftwareSigner()
+        let challengeOfB = station.challenge(for: phoneB)
+        let scanByA = try phone.hackedSign(try report(counter: 1, challenge: challengeOfB))
+        XCTAssertEqual(rejection(station.verify(scanByA, from: phone)), .challengeForAnotherPhone)
+        let scanByB = try phoneB.hackedSign(try report(counter: 1, challenge: challengeOfB))
+        XCTAssertEqual(rejection(station.verify(scanByB, from: phoneB)), .usedChallenge)
+    }
+
+    /// One outstanding challenge per phone: once a newer one is issued, the old one is refused.
+    func testReplacedChallengeIsRejected() throws {
+        let old = station.challenge(for: phone)
+        let new = station.challenge(for: phone)
+        let withOld = try phone.hackedSign(try report(counter: 1, challenge: old))
+        XCTAssertEqual(rejection(station.verify(withOld, from: phone)), .replacedChallenge)
+        let withNew = try phone.hackedSign(try report(counter: 2, challenge: new))
+        XCTAssertNotNil(accepted(station.verify(withNew, from: phone)))
+    }
+
+    /// Used up as soon as a correctly signed scan presents it, even if a later check refuses the scan.
+    func testChallengeIsUsedUpEvenIfALaterCheckFails() throws {
+        let challenge = station.challenge(for: phone)
+        let forged = try phone.hackedSign(try report(counter: 1, challenge: challenge, code: fakeCode()))
+        XCTAssertEqual(rejection(station.verify(forged, from: phone)), .forgedCheckpoint)
+        let genuine = try phone.hackedSign(try report(counter: 2, challenge: challenge))
+        XCTAssertEqual(rejection(station.verify(genuine, from: phone)), .usedChallenge)
+    }
+
+    /// The other way round: when the challenge is refused, the nonce and the counter are still used up.
+    func testNonceIsUsedUpEvenIfTheChallengeFails() throws {
+        let nonce = Data(repeating: 9, count: 16)
+        let unanswered = try phone.hackedSign(try report(counter: 1, challenge: Data(repeating: 42, count: 16),
+                                                         nonce: nonce))
+        XCTAssertEqual(rejection(station.verify(unanswered, from: phone)), .unknownChallenge)
+        let retry = try phone.hackedSign(try report(counter: 1, challenge: station.challenge(for: phone), nonce: nonce))
+        XCTAssertEqual(rejection(station.verify(retry, from: phone)), .replayedNonce)
+    }
+
+    /// Checks 1 and 2 change nothing: someone without the guard's key can't use up the guard's
+    /// challenge, and neither can a report that is not even well formed.
+    func testRefusalBeforeCheck3DoesNotUseUpTheChallenge() throws {
+        let challenge = station.challenge(for: phone)
+        let byAttacker = try SoftwareSigner().hackedSign(try report(counter: 1, challenge: challenge))
+        XCTAssertEqual(rejection(station.verify(byAttacker, from: phone)), .badSignature)
+        let malformed = try phone.hackedSign(try report(counter: 1, challenge: challenge, version: 99))
+        XCTAssertEqual(rejection(station.verify(malformed, from: phone)), .malformedReport)
+
+        let honest = try ScanDraft.make(checkpointCode: entranceCode(), stationKey: station.key.publicKey,
+                                        challenge: challenge, location: Self.office, counter: 1, now: clock.now)
+        XCTAssertNotNil(accepted(station.verify(try honest.signed(with: phone), from: phone)))
+    }
+
+    // MARK: Order of the checks
+
+    /// The reason reported is the first check that fails (5 before 6 is in `ScanVerifierZoneTests`).
+    func testChecksRunInOrder() throws {
+        let used = station.challenge(for: phone)
+        XCTAssertNotNil(accepted(station.verify(try phone.hackedSign(try report(counter: 1, challenge: used)),
+                                                from: phone)))
+
+        // 1 before 2: an unreadable report, signed by someone else.
+        let garbage = Data("not json".utf8)
+        let unreadable = SignedScan(report: garbage,
+                                    signature: try SoftwareSigner().signature(for: Data("QRR1-SCAN\u{0}".utf8) + garbage))
+        XCTAssertEqual(rejection(station.verify(unreadable, from: phone)), .badSignature)
+        // 2 before 3: an old version that also reuses a challenge.
+        let oldVersion = try phone.hackedSign(try report(counter: 2, challenge: used, version: 1))
+        XCTAssertEqual(rejection(station.verify(oldVersion, from: phone)), .malformedReport)
+        // 3 before 4: a reused challenge and a fake checkpoint code.
+        let reusedAndFake = try phone.hackedSign(try report(counter: 3, challenge: used, code: fakeCode()))
+        XCTAssertEqual(rejection(station.verify(reusedAndFake, from: phone)), .usedChallenge)
+        // 4 before 5: a fake code for a checkpoint this station does not have.
+        let roof = try Checkpoint(id: "CP-9", name: "Roof access", serial: "0123456789abcdef")
+        let fakeRoof = try CheckpointCode.make(for: roof, signingKey: P256.Signing.PrivateKey())
+        let fakeAndUnknown = try phone.hackedSign(try report(counter: 4, challenge: station.challenge(for: phone),
+                                                             code: fakeRoof))
+        XCTAssertEqual(rejection(station.verify(fakeAndUnknown, from: phone)), .forgedCheckpoint)
+    }
+
+    // MARK: Round log
+
+    func testEveryRejectionHasItsOwnSentence() {
+        let all: [ScanRejection] = [.badSignature, .malformedReport, .staleTimestamp, .replayedNonce,
+                                    .counterRollback, .missingChallenge, .unknownChallenge, .expiredChallenge,
+                                    .usedChallenge, .replacedChallenge, .challengeForAnotherPhone, .forgedCheckpoint,
+                                    .deletedCheckpoint, .outdatedCheckpointCode, .noLocationInZone,
+                                    .outsideZone(distanceMeters: 1_250, allowedMeters: 110)]
+        for reason in all {
+            XCTAssertTrue(reason.description.hasPrefix("Refused: "), "\(reason)")
+            XCTAssertTrue(reason.description.hasSuffix("."), "\(reason)")
+        }
+        XCTAssertEqual(Set(all.map(\.description)).count, all.count, "Two reasons share a sentence")
+        XCTAssertTrue(ScanWarning.lowAccuracy.description.hasSuffix("."))
     }
 }
