@@ -196,6 +196,12 @@ public struct GuardController {
         signer.publicKey
     }
 
+    /// The checkpoint of the scan on its way, from `scan(code:)` until its answer: its name, and
+    /// whether it checks the position (the app shows the consent screen again for a zone).
+    public var pendingCheckpoint: Checkpoint? {
+        pending?.checkpoint
+    }
+
     // MARK: Pairing
 
     /// The guard scanned the station's pairing code, and typed their name. Throws
