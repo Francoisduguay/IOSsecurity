@@ -4,7 +4,7 @@ import CryptoKit
 /// Station side: decides whether a signed scan goes into the round log.
 ///
 /// `verify` runs six checks, in this order:
-/// 1. the guard's signature over the exact bytes received;
+/// 1. the size of the report (cheap), then the guard's signature over the exact bytes received;
 /// 2. decode, version, field sizes, a GPS position that can exist;
 /// 3. replay checks (timestamp, nonce, counter) and the one-time challenge, whose state is saved
 ///    before going on;
@@ -41,6 +41,7 @@ public struct ScanVerifier {
 
     /// A new one-time challenge for the phone whose public key is `guardKey`, to send to that phone.
     /// Its next scan must contain it. The phone's previous challenge stops working.
+    /// Call it only for paired phones: the station keeps a little memory for each phone it issues to.
     public mutating func issueChallenge(for guardKey: P256.Signing.PublicKey) -> Data {
         challenges.issue(to: guardKey.x963Representation, now: now())
     }
@@ -49,9 +50,13 @@ public struct ScanVerifier {
     /// against the station's current `registry` of checkpoints.
     public mutating func verify(_ scan: SignedScan, guardKey: P256.Signing.PublicKey,
                                 registry: CheckpointRegistry) -> ScanVerdict {
-        // 1. The guard's signature, over the exact bytes received. Nothing in the report is trusted
+        // 1. The size first: it costs nothing, and a huge report is refused before it is even hashed.
+        //    Then the guard's signature, over the exact bytes received. Nothing in the report is trusted
         //    (or even parsed) before this. The JSON is never re-encoded to verify: the signature is
         //    only valid for the exact bytes the phone signed.
+        guard scan.report.count <= SignedScan.maxReportSize else {
+            return .rejected(.malformedReport)
+        }
         guard let signature = try? P256.Signing.ECDSASignature(rawRepresentation: scan.signature),
               guardKey.isValidSignature(signature, for: SignedScan.domain + scan.report) else {
             return .rejected(.badSignature)
@@ -219,8 +224,8 @@ public enum ScanRejection: Error, Equatable, Sendable, CustomStringConvertible {
         case .badSignature:
             return "Refused: the scan was not signed by this guard's phone, or was changed after signing."
         case .malformedReport:
-            return "Refused: the scan report is unreadable, has an unknown version, a field of the wrong size, "
-                + "or an impossible GPS position."
+            return "Refused: the scan report is too large or unreadable, has an unknown version, a field of the "
+                + "wrong size, or an impossible GPS position."
         case .staleTimestamp:
             return "Refused: the scan's time is too far from the station's clock (old or replayed scan)."
         case .replayedNonce:
