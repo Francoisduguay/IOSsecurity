@@ -10,7 +10,7 @@ The Mac verifies everything and shows a live round log.
 | Role | Name |
 |---|---|
 | Project lead | |
-| Security architect | |
+| Security architect | Maria Khvatova |
 | iOS developer | |
 | macOS developer | |
 | Red team (rotates each milestone) | |
