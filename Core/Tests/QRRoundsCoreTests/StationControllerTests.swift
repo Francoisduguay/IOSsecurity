@@ -447,6 +447,32 @@ final class StationControllerTests: XCTestCase {
         XCTAssertEqual(app.controller.round?.visits.map(\.guardID), [oneID])
     }
 
+    /// A revoked phone's guard keeps their rights: still named from the log, until their entries are
+    /// deleted.
+    func testRevokedGuardsAreStillNamedFromTheLog() throws {
+        let app = try makeApp()
+        let oneID = guardOne.publicKey.x963Representation
+        let twoID = guardTwo.publicKey.x963Representation
+        _ = try app.pair(guardOne)
+        _ = try app.pair(guardTwo, name: "Guard Two")
+        app.connect(try app.reconnectLink(guardOne))
+        XCTAssertEqual(app.controller.log.entries.compactMap(\.event.guardRef?.id).filter { $0 == oneID }.count, 3)
+        XCTAssertEqual(app.controller.log.guardRefs.map(\.id), [oneID, twoID])
+
+        _ = try app.controller.revokeGuard(id: twoID)
+        XCTAssertEqual(app.controller.guards.map(\.id), [oneID])
+        XCTAssertEqual(app.controller.log.guardRefs.map(\.name), ["Guard One", "Guard Two"])
+        XCTAssertEqual(app.controller.guardName(id: twoID), "Guard Two")
+        try app.controller.renameGuard(id: oneID, to: "Guard 1")
+        XCTAssertEqual(app.controller.guardName(id: oneID), "Guard 1")
+        XCTAssertEqual(app.controller.log.guardRefs.map(\.name), ["Guard 1", "Guard Two"])
+
+        app.controller.deleteEntries(ofGuard: twoID)
+        XCTAssertEqual(app.controller.log.guardRefs.map(\.id), [oneID])
+        XCTAssertNil(app.controller.guardName(id: twoID))
+        XCTAssertNil(app.controller.guardName(id: Data(count: 65)))
+    }
+
     /// The round's visits forget an erased guard, and keep the visit.
     func testErasingAGuardKeepsTheVisitWithoutTheGuard() throws {
         let app = try makeApp()

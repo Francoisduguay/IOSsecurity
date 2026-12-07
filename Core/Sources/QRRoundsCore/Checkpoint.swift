@@ -130,6 +130,38 @@ public struct CheckpointZone: Codable, Equatable, Sendable {
         self.radiusMeters = radiusMeters
     }
 
+    /// The zone as the supervisor types it on the station: "48.8566" or "48,8566" (a French keyboard
+    /// types a comma). Throws `CheckpointError.zoneNotANumber` for anything else, then runs the
+    /// same checks as `init`.
+    public init(latitudeText: String, longitudeText: String, radiusText: String) throws {
+        guard let latitude = Self.number(from: latitudeText), let longitude = Self.number(from: longitudeText),
+              let radius = Self.number(from: radiusText) else {
+            throw CheckpointError.zoneNotANumber
+        }
+        try self.init(latitude: latitude, longitude: longitude, radiusMeters: radius)
+    }
+
+    /// A typed number: an optional sign, digits, and optionally a point or a comma followed by more
+    /// digits. Nothing else: no exponent, no "nan" or "inf", no hexadecimal, at most 20 characters.
+    static func number(from text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard (1...20).contains(trimmed.utf8.count) else {
+            return nil
+        }
+        let normalized = trimmed.replacingOccurrences(of: ",", with: ".")
+        var unsigned = Substring(normalized)
+        if unsigned.first == "-" || unsigned.first == "+" {
+            unsigned = unsigned.dropFirst()
+        }
+        let parts = unsigned.split(separator: ".", omittingEmptySubsequences: false)
+        let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
+        guard parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy(digits.contains) }) else {
+            return nil
+        }
+        // Two separators ("1.2.3") pass the loop above: Double refuses them.
+        return Double(normalized)
+    }
+
     /// Decodes the fields, then runs the same checks as `init`.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,6 +182,7 @@ public enum CheckpointError: Error, Equatable, Sendable, CustomStringConvertible
     case invalidSerial
     case zoneCenter
     case zoneRadius
+    case zoneNotANumber
 
     /// One sentence for the station's screen.
     public var description: String {
@@ -166,6 +199,8 @@ public enum CheckpointError: Error, Equatable, Sendable, CustomStringConvertible
             return "The zone's latitude must be between -90 and 90, and its longitude between -180 and 180."
         case .zoneRadius:
             return "The zone's radius must be between 5 and 5000 meters."
+        case .zoneNotANumber:
+            return "Type the latitude, the longitude and the radius as numbers, like 48.8566 or 48,8566."
         }
     }
 }

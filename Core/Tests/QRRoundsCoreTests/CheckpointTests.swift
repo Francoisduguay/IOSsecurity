@@ -127,6 +127,31 @@ final class CheckpointTests: XCTestCase {
         }
     }
 
+    /// The station's form: a point or a comma, then the same checks as `init`.
+    func testTypedZone() throws {
+        let zone = try CheckpointZone(latitudeText: " 48.8566 ", longitudeText: "2,3522", radiusText: "50")
+        XCTAssertEqual(zone, try CheckpointZone(latitude: 48.8566, longitude: 2.3522, radiusMeters: 50))
+        XCTAssertEqual(try CheckpointZone(latitudeText: "-33,5", longitudeText: "+151", radiusText: "5000").latitude,
+                       -33.5)
+        for text in ["", " ", "abc", "1e2", "nan", "inf", "-inf", "0x10", "1.2.3", "1,2,3", "1.", ".5", "-", "+-1",
+                     "1 000", "١٢", "48°51'", String(repeating: "1", count: 21)] {
+            assertRefused(try CheckpointZone(latitudeText: text, longitudeText: "2", radiusText: "50"), .zoneNotANumber,
+                          text.debugDescription)
+            assertRefused(try CheckpointZone(latitudeText: "45", longitudeText: text, radiusText: "50"),
+                          .zoneNotANumber, text.debugDescription)
+            assertRefused(try CheckpointZone(latitudeText: "45", longitudeText: "2", radiusText: text), .zoneNotANumber,
+                          text.debugDescription)
+        }
+        // A number, but out of range: the same errors as `init`.
+        assertRefused(try CheckpointZone(latitudeText: "91", longitudeText: "2", radiusText: "50"), .zoneCenter)
+        assertRefused(try CheckpointZone(latitudeText: "45", longitudeText: "2", radiusText: "4,9"), .zoneRadius)
+        // 20 characters at most.
+        let longest = "45." + String(repeating: "0", count: 17)
+        XCTAssertEqual(try CheckpointZone(latitudeText: longest, longitudeText: "2", radiusText: "50").latitude, 45)
+        assertRefused(try CheckpointZone(latitudeText: longest + "0", longitudeText: "2", radiusText: "50"),
+                      .zoneNotANumber)
+    }
+
     // MARK: Decoding runs the same checks
 
     /// JSON is how a checkpoint arrives in a QR code: it goes through the same rules as `init`.
@@ -150,7 +175,7 @@ final class CheckpointTests: XCTestCase {
 
     func testEveryErrorHasASentence() {
         let errors: [CheckpointError] = [.invalidID, .nameLength, .nameCharacters, .invalidSerial, .zoneCenter,
-                                         .zoneRadius]
+                                         .zoneRadius, .zoneNotANumber]
         for error in errors {
             XCTAssertTrue(error.description.hasSuffix("."), "\(error)")
         }
