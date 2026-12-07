@@ -29,6 +29,20 @@ public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
     /// A phone that is already paired tried to pair again.
     case alreadyPaired
 
+    // Channel
+    /// A message number already received: the same message sent again.
+    case replayedMessage
+    /// A message number further than the next one: a message was dropped or reordered.
+    case missingMessage
+    /// A message that doesn't decrypt: changed in transit, or made for another connection.
+    case tamperedMessage
+    /// A station message whose signature doesn't match the station's key.
+    case badMessageSignature
+    /// A message that is valid, but not at this point of the conversation.
+    case unexpectedMessage
+    /// The 64-bit message number would wrap around (not reachable in practice).
+    case messageLimit
+
     // Pairing
     /// The pairing proof matches no code the station showed.
     case wrongPairingCode
@@ -62,6 +76,18 @@ public enum LinkError: Error, Equatable, Sendable, CustomStringConvertible {
             return "Refused: this phone is not paired with the station."
         case .alreadyPaired:
             return "Refused: this phone is already paired with the station; it can connect without pairing."
+        case .replayedMessage:
+            return "Refused: a message was received twice (replay)."
+        case .missingMessage:
+            return "Refused: a message is missing or out of order."
+        case .tamperedMessage:
+            return "Refused: a message was changed in transit, or encrypted for another connection."
+        case .badMessageSignature:
+            return "Refused: a message was not signed by the station."
+        case .unexpectedMessage:
+            return "Refused: a message arrived at the wrong time."
+        case .messageLimit:
+            return "Closed: the connection reached its message limit. Connect again."
         case .wrongPairingCode:
             return "Refused: the phone did not prove that it scanned the pairing code shown on the station."
         case .pairingCodeExpired:
