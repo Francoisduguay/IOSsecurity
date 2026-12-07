@@ -65,6 +65,42 @@ public struct CheckpointRegistry: Equatable, Sendable {
     }
 }
 
+/// Saved in the station's encrypted backup. Reading it back runs the checks again: every checkpoint
+/// is valid (its own decoder checks it), IDs are unique, and the ID counter is not behind any
+/// `CP-<number>` ID, so an ID is never given out twice.
+extension CheckpointRegistry: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case checkpoints, lastNumber
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let checkpoints = try container.decode([Checkpoint].self, forKey: .checkpoints)
+        let lastNumber = try container.decode(Int.self, forKey: .lastNumber)
+        guard lastNumber >= 0, Set(checkpoints.map(\.id)).count == checkpoints.count,
+              checkpoints.allSatisfy({ (Self.number(in: $0.id) ?? 0) <= lastNumber }) else {
+            throw DecodingError.dataCorrupted(DecodingError.Context(
+                codingPath: decoder.codingPath, debugDescription: "Invalid checkpoint registry"))
+        }
+        self.checkpoints = checkpoints
+        self.lastNumber = lastNumber
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(checkpoints, forKey: .checkpoints)
+        try container.encode(lastNumber, forKey: .lastNumber)
+    }
+
+    /// The number in an ID given out by `add` (`CP-12` → 12), or nil for any other ID.
+    private static func number(in id: String) -> Int? {
+        guard id.hasPrefix("CP-") else {
+            return nil
+        }
+        return Int(id.dropFirst(3))
+    }
+}
+
 public enum CheckpointRegistryError: Error, Equatable, Sendable, CustomStringConvertible {
     case unknownCheckpoint
 
