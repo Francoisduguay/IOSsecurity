@@ -17,8 +17,10 @@ public struct ReplayGuard: Sendable {
     /// Nonces accepted recently, with the time written inside their scan.
     private var recentNonces: [Data: Date] = [:]
 
-    public init(maxClockSkew: TimeInterval = 120) {
+    /// `lastCounter`: the highest counter accepted before a restart (from the station's backup).
+    public init(maxClockSkew: TimeInterval = 120, lastCounter: UInt64 = 0) {
         self.maxClockSkew = maxClockSkew
+        self.lastCounter = lastCounter
     }
 
     /// How many nonces are remembered right now (it stays small: old ones are forgotten).

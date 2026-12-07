@@ -2,6 +2,11 @@ import Foundation
 import CryptoKit
 @testable import QRRoundsCore
 
+/// What the station returns when it refuses a connection before any guard is identified on it.
+func refused(_ id: ConnectionID, _ reason: LinkError) -> [StationAction] {
+    [.close(id, reason), .show(.connectionRefused(id, reason))]
+}
+
 /// One phone's end of a test connection.
 struct TestPhone {
     var link: PhoneLink
