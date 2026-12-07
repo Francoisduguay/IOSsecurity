@@ -228,10 +228,14 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   merged): its MASVS check numbers, cited in J1 and in the privacy manifest. Differences found are listed
   in the pull request (the guard's name is typed on the phone and kept there; the doc says on the station
   only).
-- Pull requests: #3 rebased and merged (with a comment listing follow-ups). Not merged: #4 (its text says
-  the partner group and dates are still to fill in), #5, #6 and this one (each needs `swift test` on a
-  Mac, the apps built and tested by hand, and a teammate's review: team rule 1). Merge them top-down
-  (phase 4, then #6, then #5), each rebased, so no force-push is needed.
+- Pull requests: #3 rebased and merged (with a comment listing follow-ups). #4 not merged (its text says
+  the partner group and dates are still to fill in). Then the user, word for word: "are you sure i cnat
+  merge any of those and test thw whole app at once", and: "no body has a mac bro s just erge everyhting as
+  me in main and we will test when we have a mac and give me a msg to send to my teamates saying that the
+  only thing we need to do is test and we cant do that without a mac et en plus la prochaine seance c une
+  la dernieres". So this pull request (#7), #6 and #5 were rebase-merged into `main` in that order (top
+  down, so no force-push), **before any test on a Mac and without a teammate's review** (team rules 1 and
+  3). Still to do on a Mac: `cd Core && swift test`, build both apps (`SETUP.md`), the manual tests.
 - Tests: run on Linux in the Docker harness (swift-crypto standing in for CryptoKit, for testing only):
   **run `cd Core && swift test` on a Mac before merging.** The app's files were only checked for syntax
   (`swiftc -parse` on Linux; SwiftUI and the Apple frameworks can't be type-checked there).
