@@ -118,3 +118,69 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 - Design choices to review: listed in the pull request ("Decisions to check").
 - Our comments (what we checked, changed or rejected):
 - Reviewed by:
+
+## 2026-12-07: build plan, phase 3 (Mac app, station)
+
+- Who:
+- Tool: Claude Code
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 3", then, word for word: "when you finish phase 2
+  and create the pr do phase 3 and then do the pr and then after you finish phase 3 do phase 4 and open the
+  pr" and "i need you to the max bcs i dont have access to a mac untill im in class and thats not happening
+  nytime soon so when i ahve acces to th mac at least everyhtign is done".
+- Deviation from the plan, agreed in the conversation: the plan says to stop until the Xcode project exists.
+  With no Mac, all the station's logic went into Core (tested), and the app's SwiftUI code was written
+  **without ever being compiled**, with a click-by-click Xcode guide (`Station-macOS/SETUP.md`) and a
+  manual test list (`Station-macOS/MANUAL-TESTS.md`). The pull request says so at the top.
+- Branch `feature/station-app`, made from `feature/secure-link` because phase 2's pull request (#5) was not
+  merged yet: this pull request depends on it.
+- Produced, in `Core/`:
+  - `StationController.swift`: the whole station without screens or network (link, log, round, alerts,
+    pairings waiting for approval, backup contents, the guard's rights: export, rename, delete).
+  - `StationLog.swift`, `Round.swift`, `StationAlert.swift`, `ScanEvidence.swift`, `KeyFingerprint.swift`:
+    the round log with the evidence of every accepted scan, rounds with a time limit, alerts, checking
+    the evidence again, key fingerprints.
+  - `StationBackup.swift`, `BackupFile.swift`: the encrypted backup (AES-256-GCM, header as additional
+    data, never overwriting a file it can't read), and `Codable` checks when the checkpoints, the paired
+    phones and the log are read back.
+  - Changes to phase 2's `StationLink`: every closed connection says why; closing the pairing screen
+    retires its code; the replay counters survive a restart (only for phones still paired).
+  - The zone the supervisor types (a point or a comma for decimals, nothing else), and the guards still
+    named in the log after their phone was revoked.
+  - 45 new tests (232 in total).
+- Produced, in `Station-macOS/` (never built): the app (`AppSources/`: model, Keychain, network,
+  notifications, QR codes, PDF, 8 screens), `README.md`, `SETUP.md`, `MANUAL-TESTS.md`.
+- Docs: J1 (Repudiation: stored evidence, saved before the answer; Tampering: encrypted backup; GPS
+  positions and names in logs and notifications; Denial of service: refusals counted, not flooded), J2
+  (component diagram, three crypto rows, a "Station app" section: components, order of events, startup,
+  limits, known limits), README.
+- Taken from the teammate's branch `docs/privacy-gdpr` (not merged, not edited): the 60-day retention,
+  the guard's rights (export, correct, delete), unpairing. The Mac's local network text in `SETUP.md` is a
+  proposal for that teammate to confirm: their file only has the iPhone's texts.
+- Tests: run on Linux in the Docker harness, as in phases 1 and 2 (swift-crypto standing in for
+  CryptoKit, for testing only): **run `cd Core && swift test` on a Mac before merging.** The app's files
+  were only checked for syntax (`swiftc -parse` on Linux; SwiftUI can't be type-checked there).
+- Mutation check: 90 mutants on phase 3's checks, plus 15 of phase 2's station checks again (its code
+  changed): 102 of 105 caught by at least one failing test. Left: the backup store's own size check (the
+  file is refused anyway, after being read); the atomic write (a unit test can't crash mid-write); a
+  check that a typed number has one decimal separator, which nothing caught because `Double` already
+  refuses "1.2.3", so it was deleted.
+- What went wrong, and how it was fixed:
+  - The first test run had 12 failures: phase 2's tests expected the old action lists (the station now
+    says why it closed each connection), and a test passed a reversed collection to `JSONSerialization`.
+    Fixed the tests; no code was wrong.
+  - Mutation check: one mutant first called a function that doesn't exist, and another changed nothing
+    as written; both rewritten. "Counters of unknown phones restored after a restart" was not caught by
+    any test: added one.
+  - A new test called an internal function the tests can't see; it now goes through the public one.
+  - Found while re-reading the unbuilt app: after an unreadable backup, the app kept the store's state
+    from before loading, so "Start a new station" would have failed. Also, a station whose backup file
+    was deleted (keys still there) would have started empty without a word. Both fixed before the commit:
+    the second now stops the station with the reason.
+  - Found while writing the app: a scan the phone was told is accepted could be lost if the Mac crashed
+    in the next second. Added to Core: the station saves before answering, and sends no answer if the save
+    fails (tested).
+  - Apple's capability chart didn't show whether a free Apple ID can use Keychain Sharing on macOS (the
+    checkmarks didn't come through). `SETUP.md` says what to do in both cases.
+- Design choices to review: listed in the pull request ("Decisions to check").
+- Our comments (what we checked, changed or rejected):
+- Reviewed by:
