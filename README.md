@@ -22,8 +22,8 @@ The Mac verifies everything and shows a live round log.
 | `docs/` | Milestone documents (J1 scope and STRIDE, J2 architecture) |
 | `docs/prompts/` | Long prompts given to AI tools, kept word for word |
 | `PROMPT_LOG.md` | Every AI prompt we used, and who reviewed the result |
-| `Station-macOS/` | The Mac app (station): its sources, a setup guide and the manual tests. **Never built yet**: see [`Station-macOS/README.md`](Station-macOS/README.md) |
-| `Guard-iOS/` | The iPhone app (guard): its sources, a setup guide and the manual tests. **Never built yet**: see [`Guard-iOS/README.md`](Guard-iOS/README.md) |
+| `Station-macOS/` | The Mac app (station): included Xcode project, sources, setup and manual tests. Built and run on macOS: see [`Station-macOS/README.md`](Station-macOS/README.md) |
+| `Guard-iOS/` | The iPhone app (guard): included Xcode project, sources, setup and manual tests. Tested in the Simulator: see [`Guard-iOS/README.md`](Guard-iOS/README.md) |
 
 ## Progress
 
@@ -33,8 +33,8 @@ The Mac verifies everything and shows a live round log.
 - Build plan ([`docs/prompts/2026-12-07-build-plan.md`](docs/prompts/2026-12-07-build-plan.md)): one branch and one pull request per phase, from `main`
   - [x] Phase 1: scan rules in Core (checkpoint serials and zones, checkpoint registry, one-time scan challenges, zone check, station check order), with unit tests
   - [x] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel, phone and station state machines), with unit tests
-  - [ ] Phase 3: Mac app (station). The station's logic is in Core, with unit tests (round log, rounds, alerts, evidence checks, encrypted backup). The app's SwiftUI code is written but **has never been built** (no Mac yet): build it with [`Station-macOS/SETUP.md`](Station-macOS/SETUP.md), then tick this box
-  - [ ] Phase 4: iPhone app (guard). The phone's logic is in Core, with unit tests (pairing, reconnecting after any error, one scan at a time, fake codes refused before GPS and Face ID, the counter saved before a scan leaves). The app's code (Secure Enclave key with Face ID, Keychain, camera, GPS, network, screens) is written but **has never been built** (no Mac yet): build it with [`Guard-iOS/SETUP.md`](Guard-iOS/SETUP.md), run [`Guard-iOS/MANUAL-TESTS.md`](Guard-iOS/MANUAL-TESTS.md) on an iPhone, then tick this box
+  - [ ] Phase 3: Mac app (station). Built and launched on macOS; pairing, an accepted scan and a completed round were observed with the iPhone Simulator. The complete [manual test suite](Station-macOS/MANUAL-TESTS.md) remains to be signed off.
+  - [ ] Phase 4: iPhone app (guard). Built and tested in the Simulator with the Mac station. Camera, Face ID, Secure Enclave and the [physical-device manual tests](Guard-iOS/MANUAL-TESTS.md) remain to be verified.
   - [ ] Phase 5: security dossier and demo
   - [ ] Phase 6 (if time allows): attack lab
 - [ ] J1: scope and STRIDE table
@@ -42,6 +42,23 @@ The Mac verifies everything and shows a live round log.
 - [ ] J3: MVP running on the iPhone
 - [ ] J4: cross-audit (OWASP MASVS)
 - [ ] J5: defense
+
+## Running both apps in Xcode
+
+The Xcode projects, shared schemes and app sources are included in Git. Each developer must
+select their own signing Team in Signing & Capabilities (see the app setup guides).
+
+Close the standalone project windows, then open the shared workspace from the repository root:
+
+```sh
+open IOSsecurity.xcworkspace
+```
+
+The workspace contains both Xcode projects and resolves their shared local `Core` package together.
+Select scheme `QRRoundsStation` with destination `My Mac` to run the station, then
+`QRRoundsGuard` with an iPhone Simulator destination to run the guard app.
+Keep both apps running to test pairing and scans. Simulator builds use the Debug-only software key;
+Face ID and Secure Enclave behavior must be checked on a physical iPhone.
 
 ## Running the tests (on a Mac with Xcode)
 

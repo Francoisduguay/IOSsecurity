@@ -1,108 +1,63 @@
-# Station app: Xcode setup, click by click
+# Station app: open the included Xcode project
 
-The station's code was written without a Mac. **It has never been compiled.** The Swift files in
-`AppSources/` are ready to drop into an Xcode project. This guide creates that project, then lists what
-to check at the first build. Plan on about 30 minutes, plus fixing whatever the first build finds.
+The project is included in Git. Its sources are in
+`QRRoundsStation/QRRoundsStation/`; keep that layout when cloning or pulling.
+The Mac app and iPhone Simulator completed a pairing, accepted a checkpoint scan,
+and completed a round on 9 December 2026. The full manual test suite remains to be run.
 
-All security logic is in `Core/` and is unit-tested. The app files only draw screens and move bytes, so a
-build error there is a SwiftUI or Apple-API detail, never a security check.
+## 1. Prerequisites and Core tests
 
-You need: a Mac with macOS 14 (Sonoma) or later, Xcode 15.3 or later (Xcode 16 or later is better), and an
-Apple ID signed in to Xcode (Xcode › Settings… › Accounts › +).
-
-## 1. Check the Core package first
-
-In Terminal, at the repository root:
+Use a Mac with macOS 14 or later and a full Xcode installation with its first-launch
+setup and license completed. From the repository root:
 
 ```sh
 cd Core
 swift test
+cd ..
 ```
 
-Expected: `Executed 257 tests, with 0 failures`. These tests have only run on Linux so far, with
-swift-crypto standing in for CryptoKit. This is the first run on Apple's CryptoKit. If one fails,
-stop and report it before going on.
+Expected: 257 tests, zero failures.
 
-## 2. Create the project
+## 2. Open the shared workspace
 
-1. Xcode › File › New › Project…
-2. At the top, choose **macOS**. Choose **App**, then **Next**.
-3. Fill in:
-   - Product Name: `QRRoundsStation`
-   - Team: your team (a free Apple ID shows as "Your Name (Personal Team)")
-   - Organization Identifier: something unique to you, for example `com.yourname.qrrounds`
-   - Interface: **SwiftUI**. Language: **Swift**.
-   - Testing System: None. Storage: None. Leave "Host in CloudKit" unchecked.
-4. **Next**. Choose the folder `Station-macOS` of this repository.
-   **Uncheck "Create Git repository on my Mac"** (the repository already exists). Click **Create**.
-
-You now have `Station-macOS/QRRoundsStation/QRRoundsStation.xcodeproj` and a source folder
-`Station-macOS/QRRoundsStation/QRRoundsStation/`.
-
-## 3. Put the app's files in the project
-
-Quit Xcode (so it doesn't hold the template files), then in Terminal at the repository root:
+Close standalone project windows, then run from the repository root:
 
 ```sh
-cd Station-macOS
-rm QRRoundsStation/QRRoundsStation/ContentView.swift QRRoundsStation/QRRoundsStation/QRRoundsStationApp.swift
-git mv AppSources/*.swift QRRoundsStation/QRRoundsStation/
-git mv AppSources/Views QRRoundsStation/QRRoundsStation/Views
+open IOSsecurity.xcworkspace
 ```
 
-Open `QRRoundsStation.xcodeproj` again. Xcode 16 and later show files added to the folder on their own.
-If yours doesn't, or the files are grey: right-click the `QRRoundsStation` group › **Add Files to
-"QRRoundsStation"…**, select the moved files and the `Views` folder, and check that target
-`QRRoundsStation` is ticked. **Don't** tick "Copy items if needed".
+This opens both included projects with their local `Core` dependency in one workspace.
+Opening the same package in two separate project windows can produce
+"Couldn't load Core because it is already opened from another project or workspace".
+The relative package references work anywhere the repository is cloned.
 
-Delete the empty `AppSources` folder.
+## 3. Select the scheme
 
-## 4. Add the Core package
+Choose `QRRoundsStation` and destination `My Mac` in the toolbar.
+Both application schemes are shared in Git.
 
-1. File › **Add Package Dependencies…**
-2. Click **Add Local…** (bottom left), choose the repository's `Core` folder, then **Add Package**.
-3. In "Choose Package Products", set `QRRoundsCore` to target **QRRoundsStation**, then **Add Package**.
+## 4. Set your signing team
 
-Check: the project navigator shows `QRRoundsCore` under Package Dependencies. Under the target's General tab,
-"Frameworks, Libraries, and Embedded Content" lists `QRRoundsCore`.
+Select the blue QRRoundsStation project icon, then target QRRoundsStation and
+Signing & Capabilities. Enable Automatically manage signing and select your own Team;
+connect your Apple Account in Xcode Settings > Accounts if necessary.
+The project currently contains the development team used for the first successful run;
+other developers must select a team they belong to. Team identifiers are not credentials.
 
-## 5. Target settings
+Keep Keychain Sharing and its access group. If your team cannot provision this capability,
+use a team that can and report the signing error. The app deliberately refuses to weaken
+its Keychain storage to work around missing entitlements.
 
-Select the project (blue icon) › target **QRRoundsStation**.
+## 5. Included target settings
 
-**General:**
-- Minimum Deployments: **macOS 14.0**. The code uses `MainActor.assumeIsolated` and macOS 14 SwiftUI.
+The project already sets macOS 14, Swift 5 mode and nonisolated default actor isolation.
+App Sandbox allows incoming connections and user-selected files in read/write mode.
+The permission text and `_qrrounds._tcp` Bonjour service are included in the project.
+No source moves, new Xcode project or manual package addition is required.
 
-**Signing & Capabilities:**
-- Automatically manage signing: on. Team: yours.
-- **App Sandbox** (already there): under Network, tick **Incoming Connections (Server)**. Under File Access,
-  set **User Selected File** to **Read/Write** (for "Export PDF" and the guard data export). Leave
-  everything else off: no outgoing connections, no camera, no location.
-- Click **+ Capability**, add **Keychain Sharing**, and keep the group Xcode proposes. This is required,
-  not optional. On macOS, the data protection keychain (where the keys are kept, "this device only") needs
-  keychain access groups authorized by a provisioning profile (Apple TN3137). Without it, the station
-  refuses to start with Keychain error -34018 instead of keeping its keys somewhere weaker.
-  - If Xcode says your team can't use this capability (free account), note it in the pull request and use
-    a team with a paid membership (the school's, if there is one). Don't remove `kSecUseDataProtectionKeychain`
-    to make it work: that moves the keys to the old file-based keychain, which ignores "this device only".
-
-**Info** (the target's Info tab, "Custom macOS Application Target Properties"). Add these two keys with
-the **+** button:
-
-| Key | Type | Value |
-|---|---|---|
-| Privacy - Local Network Usage Description (`NSLocalNetworkUsageDescription`) | String | `QR Rounds Station reçoit, chiffrés, les scans des iPhone des agents sur le réseau local.` |
-| Bonjour services (`NSBonjourServices`) | Array | one item: `_qrrounds._tcp` |
-
-Listening for connections needs no permission, but advertising a Bonjour service does (Apple TN3179). macOS
-asks once, the first time the station advertises.
-
-**Build Settings** (search box at the top right):
-- `Swift Language Version`: **Swift 5**. The code is written for Swift 6 checks but has never been
-  compiled; Swift 5 mode turns concurrency problems into warnings for the first build.
-- `Default Actor Isolation` (only in Xcode 26 and later): **nonisolated**. New Xcode 26 projects default
-  to MainActor. This code marks its main-actor types itself, and `ExportedFile` (a `FileDocument`) must
-  not be main-actor.
+Press Command-B to build, then Command-R to launch. Allow local network access and
+notifications when asked. After testing, switch schemes in the same workspace to run
+the Guard app while keeping the Station open.
 
 ## 6. First build: checklist
 
