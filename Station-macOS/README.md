@@ -1,9 +1,8 @@
 # QR Rounds Station (Mac app)
 
-> **Status: never built.** This code was written without a Mac, so it has never been compiled or run.
-> Follow [SETUP.md](SETUP.md) to create the Xcode project and build it, then run
-> [MANUAL-TESTS.md](MANUAL-TESTS.md). All the security logic is in `Core/` and is unit-tested
-> (`cd Core && swift test`).
+> **Status:** built and launched on macOS, with a successful Simulator pairing and round.
+> Open `../IOSsecurity.xcworkspace` and follow [SETUP.md](SETUP.md), then run
+> [MANUAL-TESTS.md](MANUAL-TESTS.md). Core has 257 passing unit tests on macOS.
 
 The supervisor's Mac: it signs the checkpoint QR codes, pairs the guards' iPhones, receives and checks
 every scan over the encrypted link, runs the rounds, raises alerts, and keeps the round log in an
@@ -11,7 +10,7 @@ encrypted backup.
 
 ## Files
 
-Until the Xcode project exists, the sources are in `AppSources/`. SETUP.md moves them into the project.
+The project is included. Sources listed below are in `QRRoundsStation/QRRoundsStation/`.
 
 | File | What it does |
 |---|---|

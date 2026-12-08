@@ -1,9 +1,8 @@
 # QR Rounds Guard (iPhone app)
 
-> **Status: never built.** This code was written without a Mac, so it has never been compiled or run.
-> Follow [SETUP.md](SETUP.md) to create the Xcode project and install it on an iPhone, then run
-> [MANUAL-TESTS.md](MANUAL-TESTS.md). All the security logic is in `Core/` and is unit-tested
-> (`cd Core && swift test`).
+> **Status:** built and tested in the iPhone Simulator, including pairing and an accepted round; physical-device checks remain.
+> Open `../IOSsecurity.xcworkspace` and follow [SETUP.md](SETUP.md), then run
+> [MANUAL-TESTS.md](MANUAL-TESTS.md). Core has 257 passing unit tests on macOS.
 
 The guard's iPhone: it pairs once with the station, then, at each checkpoint of a round, reads the
 checkpoint's QR code, the position once, asks for Face ID, and sends the signed scan over the encrypted
@@ -11,7 +10,7 @@ link. It shows the station's answer: accepted, or refused with the reason.
 
 ## Files
 
-Until the Xcode project exists, the sources are in `AppSources/`. SETUP.md moves them into the project.
+The project is included. Sources listed below are in `QRRoundsGuard/QRRoundsGuard/`.
 
 | File | What it does |
 |---|---|
@@ -24,7 +23,7 @@ Until the Xcode project exists, the sources are in `AppSources/`. SETUP.md moves
 | `QRScannerView.swift` | The camera, reading one QR code. Only the code's text is used: no photo is saved. |
 | `PrivacyInfo.xcprivacy` | The privacy manifest: what leaves the iPhone (name, position, scan records), only to the station, no tracking. |
 | `Views/` | The screens: Pair this iPhone, the round, the consent screen (French, from `docs/privacy-gdpr.md`), Settings, the scan sheet, the startup problem screen. |
-| `../Info.plist` | The permission texts, in one place (French, from `docs/privacy-gdpr.md`, section 8), and the Bonjour service. No "Always" location, no background mode. |
+| `../../Info.plist` | The permission texts, in one place (French, from `docs/privacy-gdpr.md`, section 8), and the Bonjour service. No "Always" location, no background mode. |
 
 ## How a scan goes
 

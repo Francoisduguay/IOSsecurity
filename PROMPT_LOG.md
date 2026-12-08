@@ -253,3 +253,80 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 - Design choices to review: listed in the pull request ("Decisions to check").
 - Our comments (what we checked, changed or rejected):
 - Reviewed by:
+
+## 2026-12-08: first macOS build, Swift exclusivity fix
+
+- Who: Sunny Soyer
+- Tool: Codex
+- Asked: help start the cloned project and diagnose the Swift 6.1.2 compiler error about
+  overlapping accesses to `self.sessions` in `StationLink.swift`.
+- Kept: evaluate the approval timestamp before mutating the session state, so reading
+  the stored clock closure does not overlap the dictionary mutation.
+- Validation: `swift build` passes. `swift test` compiles the Core sources after the fix,
+  but test compilation is blocked by `no such module 'XCTest'` with the active Command
+  Line Tools installation. Xcode 26.3 is installed; rerunning with its `DEVELOPER_DIR`
+  stops because the Xcode license has not yet been accepted. Review and accept the
+  license, select Xcode, and rerun the tests before merging.
+- Reviewed by:
+
+## 2026-12-08: first Station app build, Combine import
+
+- Who: Sunny Soyer
+- Tool: Codex
+- Asked: diagnose StationModel's ObservableObject conformance and @Published errors,
+  alongside Xcode's development-team signing error.
+- Kept: explicit `import Combine` in the StationModel source moved into the Xcode project.
+- Validation: the user reports all 257 Core tests passing after Xcode setup. The Station
+  Debug app builds with `CODE_SIGNING_ALLOWED=NO`, independently of account signing;
+  one existing ViewSupport warning remains about an always-successful conditional cast.
+  This compilation check does not validate app startup or Keychain permissions.
+  A subsequent signed build no longer reports a missing development team, but fails
+  at CodeSign on `__preview.dylib` with `errSecInternalComponent`. Retry from Xcode
+  interactively and inspect any Keychain authorization prompt before further diagnosis.
+- Reviewed by:
+
+## 2026-12-08: first Guard simulator build, explicit imports
+
+- Who: Sunny Soyer
+- Tool: Codex
+- Asked: fix GuardModel and LocationReader ObservableObject/@Published compilation errors.
+- Kept: explicit `import Combine` in GuardModel.swift and LocationReader.swift. The first
+  simulator build then found missing CoreLocation visibility for denied/restricted
+  authorization cases in Views/RoundView.swift; added `import CoreLocation` there.
+- Validation: Debug build for generic iOS Simulator succeeds (xcodebuild exit code 0)
+  with `CODE_SIGNING_ALLOWED=NO`, for both simulator architectures. No app launch,
+  pairing, physical-device Face ID or end-to-end scan was verified in this step.
+- Reviewed by:
+
+## 2026-12-08: shared workspace for Station and Guard
+
+- Who: Sunny Soyer
+- Tool: Codex
+- Asked: fix Xcode's "Couldn't load Core because it is already opened from another
+  project or workspace" and the resulting missing QRRoundsCore product error.
+- Kept: root IOSsecurity.xcworkspace referencing both existing application projects,
+  plus instructions in README to open this workspace and switch schemes.
+  Existing relative package references and project signing settings are unchanged.
+- Validation: Debug builds from the workspace succeed for QRRoundsStation on macOS
+  arm64 and QRRoundsGuard on generic iOS Simulator, with CODE_SIGNING_ALLOWED=NO.
+  One existing ViewSupport conditional-cast warning remains in Station.
+  Interactive Xcode launch and end-to-end pairing/scanning remain to be checked.
+- Reviewed by:
+
+## 2026-12-09: share the working Xcode setup with the team
+
+- Who: Sunny Soyer
+- Tool: Codex
+- Asked: prepare the local Xcode changes for classmates, then explicitly push them.
+- Kept: both included app projects and source moves, the shared workspace, explicit
+  module imports, the StationLink exclusivity fix, shared app schemes and setup docs.
+  Per-user Xcode data remains ignored; each developer selects their own signing team.
+- Observed by the user: Simulator pairing, an accepted checkpoint scan and a completed
+  round, shown in screenshots on 9 December. Core's 257 tests passed on macOS.
+- Validation before publication: exported only staged files to a clean temporary
+  directory. All 257 Core tests passed there, and both shared schemes built from
+  the workspace (macOS arm64 and generic iOS Simulator, CODE_SIGNING_ALLOWED=NO).
+  All original application source files are present in their new locations.
+- Publication: use a codex branch and pull request for another team member's review.
+  The physical-device security checks and full manual suite remain outstanding.
+- Reviewed by:

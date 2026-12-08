@@ -1,106 +1,59 @@
-# Guard app: Xcode setup, click by click
+# Guard app: open the included Xcode project
 
-The guard app's code was written without a Mac. **It has never been compiled.** The Swift files in
-`AppSources/` are ready to drop into an Xcode project. This guide creates that project, then installs the
-app on an iPhone with a free Apple ID. Plan on about 45 minutes, plus fixing whatever the first build
-finds.
+The project is included in Git. Its sources and privacy manifest are in
+`QRRoundsGuard/QRRoundsGuard/`. `Info.plist` remains in `Guard-iOS/` and is already
+referenced by the target.
 
-All security logic is in `Core/` and is unit-tested. The app files only draw screens and connect Core to
-the camera, the GPS, the Keychain, Face ID and the network, so a build error there is a SwiftUI or
-Apple-API detail, never a security check.
+## 1. Prerequisites and Core tests
 
-You need: a Mac with Xcode 15.3 or later (Xcode 16 or later is better), an Apple ID signed in to Xcode
-(Xcode › Settings… › Accounts › +), an iPhone with Face ID on iOS 16 or later, and its USB cable. Set up
-the station first ([Station-macOS/SETUP.md](../Station-macOS/SETUP.md)): the phone has nothing to talk to
-without it.
-
-## 1. Check the Core package first
-
-In Terminal, at the repository root:
+Use a Mac with a full Xcode installation and an installed iOS Simulator runtime.
+For physical-device testing, use an iPhone with Face ID on iOS 16 or later and an
+Apple Account configured in Xcode. From the repository root:
 
 ```sh
 cd Core
 swift test
+cd ..
 ```
 
-Expected: `Executed 257 tests, with 0 failures`. If one fails, stop and report it before going on.
+Expected: 257 tests, zero failures. Set up and run the Station first using
+[Station-macOS/SETUP.md](../Station-macOS/SETUP.md).
 
-## 2. Create the project
+## 2. Open the shared workspace
 
-1. Xcode › File › New › Project…
-2. At the top, choose **iOS**. Choose **App**, then **Next**.
-3. Fill in:
-   - Product Name: `QRRoundsGuard`
-   - Team: your team (a free Apple ID shows as "Your Name (Personal Team)")
-   - Organization Identifier: something unique to you, for example `com.yourname.qrrounds`
-   - Interface: **SwiftUI**. Language: **Swift**.
-   - Testing System: None. Storage: None. Leave "Host in CloudKit" unchecked.
-4. **Next**. Choose the folder `Guard-iOS` of this repository.
-   **Uncheck "Create Git repository on my Mac"** (the repository already exists). Click **Create**.
-
-You now have `Guard-iOS/QRRoundsGuard/QRRoundsGuard.xcodeproj` and a source folder
-`Guard-iOS/QRRoundsGuard/QRRoundsGuard/`.
-
-## 3. Put the app's files in the project
-
-Quit Xcode (so it doesn't hold the template files), then in Terminal at the repository root:
+Close standalone project windows, then run from the repository root:
 
 ```sh
-cd Guard-iOS
-rm QRRoundsGuard/QRRoundsGuard/ContentView.swift QRRoundsGuard/QRRoundsGuard/QRRoundsGuardApp.swift
-git mv AppSources/*.swift AppSources/PrivacyInfo.xcprivacy QRRoundsGuard/QRRoundsGuard/
-git mv AppSources/Views QRRoundsGuard/QRRoundsGuard/Views
+open IOSsecurity.xcworkspace
 ```
 
-`Guard-iOS/Info.plist` stays where it is (step 5 points the target to it).
+Both apps share the local Core package inside this workspace. Keep this checkout's
+folder layout and select schemes in the same window.
 
-Open `QRRoundsGuard.xcodeproj` again. Xcode 16 and later show files added to the folder on their own.
-If yours doesn't, or the files are grey: right-click the `QRRoundsGuard` group › **Add Files to
-"QRRoundsGuard"…**, select the moved files, `PrivacyInfo.xcprivacy` and the `Views` folder, and check that
-target `QRRoundsGuard` is ticked. **Don't** tick "Copy items if needed".
+## 3. Select a simulator
 
-Delete the empty `AppSources` folder.
+Choose scheme `QRRoundsGuard` and a named iPhone Simulator in the toolbar.
+If no simulator is available, install an iOS runtime in Xcode's component settings.
+The app scheme is shared in Git. No new project, source moves or package addition is needed.
 
-## 4. Add the Core package
+## 4. Set your signing team for a physical iPhone
 
-1. File › **Add Package Dependencies…**
-2. Click **Add Local…** (bottom left), choose the repository's `Core` folder, then **Add Package**.
-3. In "Choose Package Products", set `QRRoundsCore` to target **QRRoundsGuard**, then **Add Package**.
+Select the blue QRRoundsGuard project icon, then target QRRoundsGuard and
+Signing & Capabilities. Keep Automatically manage signing enabled and select your
+own Team before installing on a physical iPhone. The team saved for the first run
+must be replaced with a team you belong to. No extra Keychain or network capability
+is needed on iOS. Keep Background Modes disabled.
 
-Check: the project navigator shows `QRRoundsCore` under Package Dependencies. Under the target's General tab,
-"Frameworks, Libraries, and Embedded Content" lists `QRRoundsCore`.
+## 5. Included target settings
 
-## 5. Target settings
+The target already sets iOS 16, Swift 5 mode and nonisolated default actor isolation.
+`Info.plist File` is `$(SRCROOT)/../Info.plist`, with Generate Info.plist File enabled.
+Camera, location, Face ID, local-network permission texts and `_qrrounds._tcp` are
+included, along with the privacy manifest.
 
-Select the project (blue icon) › target **QRRoundsGuard**.
-
-**General:**
-- Supported Destinations: keep **iPhone** only (remove iPad, Mac and Vision if they are listed).
-- Minimum Deployments: **iOS 16.0**.
-
-**Signing & Capabilities:**
-- Automatically manage signing: on. Team: yours.
-- Add **no** capability for the Keychain, the Secure Enclave or the network: none is needed on iOS.
-- **Don't add Background Modes.** The app must not run in the background (docs/privacy-gdpr.md).
-- Optional: **+ Capability › Data Protection**, "Complete Protection". The app writes no files of its own
-  (everything is in the Keychain), so this only protects what iOS writes for it. If your team can't add
-  it (free account), skip it and say so in the pull request.
-
-**Build Settings** (search box at the top right):
-- `Info.plist File` (`INFOPLIST_FILE`): **`$(SRCROOT)/../Info.plist`**. Keep `Generate Info.plist File` on
-  **Yes**: Xcode merges the generated keys with this file. The file holds the four permission texts and
-  the Bonjour service, in one place (French, word for word from docs/privacy-gdpr.md, section 8), and the
-  name under the icon, "QR Rounds". Leave the General tab's "Display Name" empty.
-- `Swift Language Version`: **Swift 5**. The code is written for Swift 6 checks but has never been
-  compiled; Swift 5 mode turns concurrency problems into warnings for the first build.
-- `Default Actor Isolation` (only in Xcode 26 and later): **nonisolated**. New Xcode 26 projects default
-  to MainActor. This code marks its main-actor types itself, and `GuardEngine` must not be main-actor.
-
-After the first build, the target's **Info** tab must show: Bundle display name (`QR Rounds`), Privacy -
-Camera Usage Description, Privacy - Location When In Use Usage Description, Privacy - Face ID Usage
-Description, Privacy - Local Network Usage Description, and Bonjour services (`_qrrounds._tcp`). It must
-**not** show "Location Always" or "Required background modes". If the six keys are missing, add them by
-hand from `Guard-iOS/Info.plist` and tell us in the pull request.
+The Simulator Debug app paired with the Station, sent an accepted checkpoint scan,
+and completed a round on 9 December 2026. Camera capture, Face ID and Secure Enclave
+behavior still need a physical iPhone; the complete manual test suite is not yet signed off.
 
 ## 6. First build: checklist
 
