@@ -341,7 +341,8 @@ public struct StationLink {
                 throw LinkError.badGuardSignature
             }
             let record = try GuardRecord(name: identity.name, publicKey: identity.guardKey)
-            sessions[id]?.state = .awaitingApproval(channel, record, since: now())
+            let approvalStartedAt = now()
+            sessions[id]?.state = .awaitingApproval(channel, record, since: approvalStartedAt)
             actions.append(.show(.pairingRequest(id, guardName: record.name, comparisonCode: comparisonCode)))
         } catch {
             actions += close(id, error, pairing: true)
