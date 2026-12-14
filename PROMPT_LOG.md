@@ -5,25 +5,25 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 
 ## 2026-11-23: project plan and teacher pitch
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude (claude.ai)
 - Asked: a step-by-step plan for the QR rounds project (J1 to J5), then an explanation
   of the project for the teacher, in English and French.
 - Kept: the plan and the pitch text.
-- Reviewed by:
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-11-23: repository starter
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude (claude.ai)
 - Asked: a small starting point for the GitHub repository.
 - Kept: README, team rules, PR template, J1/J2 templates, and the first feature in `Core/`
   (signed checkpoint QR codes, ECDSA P-256 with CryptoKit) with 5 unit tests.
-- Reviewed by: (everyone must be able to explain `CheckpointCode.swift` before the defense)
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer (everyone must be able to explain `CheckpointCode.swift` before the defense)
 
 ## 2026-11-23: signed scan reports and replay protection
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude Code
 - Asked: signed scan reports (phone side), replay protection (timestamp, nonce, counter) and the
   station's scan verifier in `Core/`, with tests; then remove each check one at a time to prove a
@@ -32,11 +32,11 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   (24 in total), plus the doc updates. The tests were run on Linux, with swift-crypto (Apple's
   open-source version of the CryptoKit API) standing in for CryptoKit: run `swift test` on a Mac
   before merging.
-- Reviewed by:
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 1 (scan rules)
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude Code
 - Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 1" (the plan is in the repo, word for word).
 - Produced, in `Core/`: checkpoint serials and zones, validated when created and when read from a QR code
@@ -69,11 +69,11 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     refuses invisible formatting characters (Cf, Zl, Zp) and blank names, and names are capped at 240 bytes;
     the 5-minute challenge lifetime is a constant, not a setting.
 - Our comments (what we checked, changed or rejected):
-- Reviewed by:
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 2 (secure link)
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude Code
 - Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 2".
 - Branch `feature/secure-link`, from `main`: one branch and one pull request per phase.
@@ -116,11 +116,11 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     (phase 4) to handle.
 - Design choices to review: listed in the pull request ("Decisions to check").
 - Our comments (what we checked, changed or rejected):
-- Reviewed by:
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 3 (Mac app, station)
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude Code
 - Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 3".
 - Deviation from the plan, agreed in the conversation: the plan says to stop until the Xcode project exists.
@@ -179,11 +179,11 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     checkmarks didn't come through). `SETUP.md` says what to do in both cases.
 - Design choices to review: listed in the pull request ("Decisions to check").
 - Our comments (what we checked, changed or rejected):
-- Reviewed by:
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 4 (iPhone app, guard)
 
-- Who:
+- Who: Yahya Hijazi
 - Tool: Claude Code
 - Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 4".
 - Deviation from the plan, as in phase 3: no Mac, so all the phone's logic went into Core (tested), and
@@ -252,7 +252,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     documentation data (JSON) instead.
 - Design choices to review: listed in the pull request ("Decisions to check").
 - Our comments (what we checked, changed or rejected):
-- Reviewed by:
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-08: first macOS build, Swift exclusivity fix
 
@@ -267,7 +267,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   Line Tools installation. Xcode 26.3 is installed; rerunning with its `DEVELOPER_DIR`
   stops because the Xcode license has not yet been accepted. Review and accept the
   license, select Xcode, and rerun the tests before merging.
-- Reviewed by:
+- Reviewed by: Yahya Hijazi, Jesy Crouvisier, Francois Duguay, Maria Khvatova
 
 ## 2026-12-08: first Station app build, Combine import
 
@@ -283,7 +283,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   A subsequent signed build no longer reports a missing development team, but fails
   at CodeSign on `__preview.dylib` with `errSecInternalComponent`. Retry from Xcode
   interactively and inspect any Keychain authorization prompt before further diagnosis.
-- Reviewed by:
+- Reviewed by: Yahya Hijazi, Jesy Crouvisier, Francois Duguay, Maria Khvatova
 
 ## 2026-12-08: first Guard simulator build, explicit imports
 
@@ -296,7 +296,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 - Validation: Debug build for generic iOS Simulator succeeds (xcodebuild exit code 0)
   with `CODE_SIGNING_ALLOWED=NO`, for both simulator architectures. No app launch,
   pairing, physical-device Face ID or end-to-end scan was verified in this step.
-- Reviewed by:
+- Reviewed by: Yahya Hijazi, Jesy Crouvisier, Francois Duguay, Maria Khvatova
 
 ## 2026-12-08: shared workspace for Station and Guard
 
@@ -311,7 +311,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   arm64 and QRRoundsGuard on generic iOS Simulator, with CODE_SIGNING_ALLOWED=NO.
   One existing ViewSupport conditional-cast warning remains in Station.
   Interactive Xcode launch and end-to-end pairing/scanning remain to be checked.
-- Reviewed by:
+- Reviewed by: Yahya Hijazi, Jesy Crouvisier, Francois Duguay, Maria Khvatova
 
 ## 2026-12-09: share the working Xcode setup with the team
 
@@ -329,4 +329,4 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   All original application source files are present in their new locations.
 - Publication: use a codex branch and pull request for another team member's review.
   The physical-device security checks and full manual suite remain outstanding.
-- Reviewed by:
+- Reviewed by: Yahya Hijazi, Jesy Crouvisier, Francois Duguay, Maria Khvatova
