@@ -68,7 +68,10 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     and the replay reason is reported first; reports moved to version 2; "no control characters" also
     refuses invisible formatting characters (Cf, Zl, Zp) and blank names, and names are capped at 240 bytes;
     the 5-minute challenge lifetime is a constant, not a setting.
-- Our comments (what we checked, changed or rejected):
+- Our comments (what we checked, changed or rejected): the Docker harness was kept for tests only; nothing
+  of it is in the repo. Since then the same tests pass on macOS with Apple's CryptoKit (257 tests,
+  2026-12-09), so the Linux run hid nothing. The order of the station's six checks is tested
+  (`testChecksRunInOrder`) and explained in J2.
 - Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 2 (secure link)
@@ -115,7 +118,10 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     phone but the phone doesn't know. Not fixed in Core: written in J2 "Known limits", for the phone app
     (phase 4) to handle.
 - Design choices to review: listed in the pull request ("Decisions to check").
-- Our comments (what we checked, changed or rejected):
+- Our comments (what we checked, changed or rejected): kept the 400-character cap that no test catches:
+  it costs nothing and stops a huge text early. The lost "approved" message left open here is handled
+  in phase 4: the phone shows "The station's answer was lost", with "Check with the station" and "Pair
+  again". The tests pass on macOS (2026-12-09).
 - Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 3 (Mac app, station)
@@ -178,7 +184,11 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   - Apple's capability chart didn't show whether a free Apple ID can use Keychain Sharing on macOS (the
     checkmarks didn't come through). `SETUP.md` says what to do in both cases.
 - Design choices to review: listed in the pull request ("Decisions to check").
-- Our comments (what we checked, changed or rejected):
+- Our comments (what we checked, changed or rejected): the first build on a Mac (2026-12-08) found two
+  problems the Linux checks couldn't: a Swift exclusivity error in `StationLink.swift` and a missing
+  `import Combine` (both fixed, entries below). With the guard app in the iPhone Simulator
+  (2026-12-09), pairing, an accepted scan and a completed round worked. On 2026-12-14, removed a space
+  at the start of the station's local network permission text.
 - Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-07: build plan, phase 4 (iPhone app, guard)
@@ -251,7 +261,11 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
     initializers, `dataRepresentation` and the privacy manifest keys were checked in Apple's
     documentation data (JSON) instead.
 - Design choices to review: listed in the pull request ("Decisions to check").
-- Our comments (what we checked, changed or rejected):
+- Our comments (what we checked, changed or rejected): the app needed explicit imports to build for the
+  Simulator (entries below). Pairing and an accepted scan worked with the station on 2026-12-09. The
+  Xcode project also targeted iPad: made iPhone-only on 2026-12-14, as the setup guide says. Face ID,
+  the camera, the Secure Enclave and GPS zones still have to be tried on a real iPhone
+  (`Guard-iOS/MANUAL-TESTS.md`, part B).
 - Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-12-08: first macOS build, Swift exclusivity fix
@@ -330,3 +344,34 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 - Publication: use a codex branch and pull request for another team member's review.
   The physical-device security checks and full manual suite remain outstanding.
 - Reviewed by: Yahya Hijazi, Jesy Crouvisier, Francois Duguay, Maria Khvatova
+
+## 2026-12-14: build plan, phase 5 (security dossier and demo)
+
+- Who: Yahya Hijazi
+- Tool: Claude Code
+- Prompt: "docs/prompts/2026-12-07-build-plan.md, phase 5".
+- Produced:
+  - `docs/J1-scope-and-stride.md`: the out-of-scope list; two new rows (a stolen phone, GPS faked on a
+    jailbroken phone); a residual risks table; the rows' app paths updated after the move into the Xcode
+    projects.
+  - `docs/J2-architecture.md`: four diagrams (architecture, pairing, connection handshake, one scan); the
+    crypto table with "where in the code" and "test that proves it"; sections on the known constructions
+    followed (slide 16), defense in depth (slide 15) and data protection (slide 19).
+  - `docs/requirements.md`: each requirement of the brief, where it is met, the test, and a status.
+  - `docs/demo-runbook.md`: preparation, the demo script (a normal round, then the attacks that must be
+    refused), what to do if something fails, and who presents what (names left empty).
+  - README: how to build and run both apps, on a real iPhone too, and how to run the tests.
+- Tests: no Core code changed. `cd Core && swift test` on Linux (Docker, swift-crypto): 257 tests, 0
+  failures. No new security check, so no mutation check.
+- What went wrong, and how it was fixed:
+  - Two sentences were removed while checking them against the code and the docs: that guards are told
+    not to enroll anyone else's face (no document says so), and that the station asks for local network
+    access only (it also asks for notifications).
+  - Slide 19 is only partly met on the station: its backup has no file protection class (the app
+    encrypts it itself), and the supervisor can copy text with no expiry. Written as "Partly" in
+    `docs/requirements.md` and as a known limit in J1 and J2; the code was not changed.
+  - The demo runbook's test filters must keep `\|` inside table cells, or GitHub splits the tables.
+- Our comments (what we checked, changed or rejected): every test name and file path cited in the four
+  documents was checked to exist; every label and sentence quoted in the demo runbook was found in the
+  apps' code; every link and section anchor resolves.
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
