@@ -19,7 +19,7 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
 - Asked: a small starting point for the GitHub repository.
 - Kept: README, team rules, PR template, J1/J2 templates, and the first feature in `Core/`
   (signed checkpoint QR codes, ECDSA P-256 with CryptoKit) with 5 unit tests.
-- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer (everyone must be able to explain `CheckpointCode.swift` before the defense)
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
 
 ## 2026-11-23: signed scan reports and replay protection
 
