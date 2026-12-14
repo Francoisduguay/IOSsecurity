@@ -293,7 +293,7 @@
 				INFOPLIST_FILE = QRRoundsStation/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = " QR Rounds Station reçoit, chiffrés, les scans des iPhone des agents sur le réseau local.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "QR Rounds Station reçoit, chiffrés, les scans des iPhone des agents sur le réseau local.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -340,7 +340,7 @@
 				INFOPLIST_FILE = QRRoundsStation/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = " QR Rounds Station reçoit, chiffrés, les scans des iPhone des agents sur le réseau local.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "QR Rounds Station reçoit, chiffrés, les scans des iPhone des agents sur le réseau local.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
