@@ -1,10 +1,20 @@
 # J2: architecture and crypto choices
 
-## Diagram
+Where each part of QR Rounds lives, the crypto it uses and why, and how the layers cover for each other.
+The threats are in [J1](J1-scope-and-stride.md); [requirements.md](requirements.md) maps each requirement
+of the brief to the code and the tests.
+
+**State on 2026-12-14.** Core has 257 unit tests, passing on macOS and on Linux. Both apps build in Xcode
+(`IOSsecurity.xcworkspace`). With the guard app in the iPhone Simulator, pairing, an accepted scan and a
+completed round worked. The Simulator has no Secure Enclave, Face ID or camera: those parts, and GPS zones,
+are tested on a real iPhone with [`Guard-iOS/MANUAL-TESTS.md`](../Guard-iOS/MANUAL-TESTS.md), part B.
+
+## Diagrams
+
+### Architecture
 
 The components, and where they live. Everything in Core is unit-tested; the apps draw screens and move
-bytes. The secure link's message diagram (pairing, then scans) is in
-[Secure link](#secure-link-phase-2) below.
+bytes.
 
 ```mermaid
 flowchart LR
@@ -32,24 +42,169 @@ flowchart LR
     Engine <-->|"TCP on the local network, encrypted frames"| Server
 ```
 
+### Pairing (once per phone)
+
+The phone learns the station's key from the station's screen and pins it. The supervisor approves the
+phone in front of them before its key is registered. The handshake in the middle is the one of every
+connection, shown next.
+
+```mermaid
+sequenceDiagram
+    actor Sup as Supervisor
+    participant S as Station (Mac)
+    participant P as Guard's iPhone
+    actor G as Guard
+    Sup->>S: Pair a phone
+    S-->>G: Pairing QR code on screen: station key, Bonjour name,<br/>16-byte one-time secret, expiry (5 minutes)
+    G->>P: Scans the pairing code, types their name
+    Note over P: Checks the code's format and expiry,<br/>then pins the station key
+    P->>S: Connection handshake (next diagram):<br/>the station signs with its key, the guard's key signs after Face ID
+    P->>S: Encrypted identity: name, guard key, guard signature,<br/>proof = HMAC-SHA256 of the secret over label, transcript, guard key
+    Note over S: The attempt uses up the code (one try, whatever the result).<br/>Checks: proof, expiry, phone not paired yet, guard signature
+    Note over P,S: Both screens show the same 6-digit comparison code (HKDF from the session)
+    Sup->>S: Compares the codes and the name, then Approve (within 2 minutes)
+    Note over S: Registers the guard key and saves the backup
+    S->>P: Encrypted and signed: pairing approved
+    Note over P: Saves the pairing (station key, counter 0) in the Keychain
+    S->>P: Encrypted and signed: first scan challenge
+```
+
+### Connection handshake (every connection)
+
+A signed ephemeral Diffie-Hellman, as in TLS 1.3 and SIGMA (details in [Secure link](#secure-link-phase-2)).
+New keys for every connection; any error closes it, and the phone starts again with a new handshake.
+
+```mermaid
+sequenceDiagram
+    participant P as Guard's iPhone
+    participant S as Station (Mac)
+    P->>S: Hello, in clear: version, ephemeral key, 16 random bytes, time
+    Note over S: Cheap checks first: frame size, version, type,<br/>time within 120 s, key. Only then its own key and signature
+    S->>P: StationHello, in clear: ephemeral key, 16-byte challenge, time,<br/>signature over the transcript hash with the station's long-term key
+    Note over P: Checks the signature with the pinned station key.<br/>Wrong key (a fake Mac): closes. No Face ID prompt.
+    Note over P: Session keys: ECDH, then HKDF with the transcript as salt.<br/>Drops its ephemeral key (forward secrecy)
+    Note over P: Face ID: the Secure Enclave signs the transcript,<br/>which holds the station's fresh challenge
+    P->>S: Encrypted with AES-256-GCM: name, guard key, guard signature
+    Note over S: The key must be a paired phone, then the guard's<br/>signature over this transcript. Anything wrong: closes
+    S->>P: Encrypted and signed: scan challenge (16 bytes)
+```
+
+### One scan
+
+The phone checks what it can before asking anything of the guard. The station checks everything again,
+because it trusts nothing the phone says until the guard's signature is checked.
+
+```mermaid
+sequenceDiagram
+    actor G as Guard
+    participant P as Guard's iPhone
+    participant SE as Secure Enclave
+    participant S as Station (Mac)
+    G->>P: Scans a checkpoint QR code
+    Note over P: 1. Is the code signed by the pinned station key?<br/>No: refused here. No GPS, no Face ID, nothing sent
+    Note over P: 2. One GPS reading, if the guard consented.<br/>Checkpoint with a zone and no position: nothing sent
+    Note over P: 3. Report: code, challenge, position, counter + 1, time
+    P->>SE: Sign the QRR1-SCAN label and the report
+    SE->>G: Face ID
+    SE-->>P: Signature. Cancelled or failed: nothing sent, counter unchanged
+    Note over P: 4. Saves the counter in the Keychain. Fails: nothing sent
+    P->>S: Encrypted: the signed scan
+    Note over S: Message number, decryption, type, sizes, then the six checks:<br/>signature, format, replay and challenge,<br/>station's code, registry and serial, zone
+    Note over S: Accepted: saved in the encrypted backup before the answer
+    S->>P: Encrypted and signed: accepted or refused (the reason), next challenge
+    Note over P: No answer within 10 s: the guard is told the scan<br/>may not count, and the phone connects again
+```
+
 ## Crypto choices
 
-| Choice | Protects against | Why this choice | Status |
+Every primitive comes from CryptoKit; randomness only from CryptoKit's secure generator. The tests named
+here are in `Core/Tests/QRRoundsCoreTests`; app files are in `Guard-iOS/QRRoundsGuard/QRRoundsGuard/`
+and `Station-macOS/QRRoundsStation/QRRoundsStation/`.
+
+| Choice | Protects against | Why this choice | Where in the code | Test that proves it |
+|---|---|---|---|---|
+| Checkpoint QR codes signed by the station (ECDSA P-256, `QRR1-CHECKPOINT` label) | Fake QR codes (spoofing) | Built into CryptoKit, no extra dependency; the phone only needs the station's public key, pinned at pairing. The label stops the signature being reused for something else | Core `CheckpointCode.swift`; checked by the phone in `GuardController.scan` and by the station in `ScanVerifier` (check 4); printed by the station app's `CheckpointsPDF.swift` | `CheckpointCodeTests` (`testModifiedCodeIsRejected`, `testCodeFromAnotherStationIsRejected`, `testSignatureWithoutDomainLabelIsRejected`); `GuardControllerTests.testFakeCodesAreRefusedBeforeGPSAndFaceID`; `ScanVerifierTests.testHackedPhoneWithFakeCheckpointIsRejected` |
+| Pairing QR code (`QRR1P.`: station public key, Bonjour name, 16-byte one-time secret, 5-minute expiry), HMAC-SHA256 proof of the secret, 6-digit comparison code on both screens, supervisor approval | A phone pairing without being in front of the station; a photographed pairing code; a fake Mac at the first pairing; a phone nobody approved (spoofing) | The phone learns the station's key from the screen it points at and pins it: the screen is the starting point of trust, so the code needs no signature. The secret proves the phone scanned that screen: HMAC-SHA256 (RFC 2104) keyed with the secret, over a label, the handshake transcript and the guard's key, so a proof only works for one connection and one key; checked in constant time by CryptoKit. One attempt per code, whatever the result, then a new code. The comparison code comes from the session keys (HKDF), so the supervisor can check that the request on screen is the phone in front of them. The guard's key is registered only when the supervisor presses Approve (within 2 minutes) | Core `PairingCode.swift`, `PairingOffers.swift`, `PairedGuards.swift`, `StationLink.swift`, `PhoneLink.swift` | `PairingCodeTests` (`testProofWorksOnce`, `testFailedAttemptUsesTheCodeUp`, `testProofIsTiedToTheConnectionAndTheKey`); `SecureLinkTests` (`testWrongPairingSecretIsRefused`, `testReusedPairingSecretIsRefused`, `testExpiredPairingSecretIsRefused`, `testComparisonCodesMatchAndChangeEveryAttempt`, `testRejectedPairing`); `GuardControllerTests.testFakeStationDuringPairingIsRefused` |
+| Handshake for every connection: signed ephemeral ECDH P-256 over the transcript, the pattern of the TLS 1.3 handshake and of SIGMA; key schedule HKDF-SHA256 | A fake Mac; a man-in-the-middle swapping keys; an unknown phone; a phone replaying an old handshake signature (spoofing); recorded traffic decrypted later if a long-term key leaks | Known construction, no new crypto. The station signs the hash of the whole conversation so far (transcript: both ephemeral keys, both random values, both times, its own long-term key) with its long-term key; the phone checks it with the pinned key. The guard signs the same transcript, which holds the station's fresh 16-byte challenge: challenge-response (slide 18). Session keys: HKDF-SHA256 (RFC 5869), salt = transcript hash, one AES-256 key per direction, distinct labels. Ephemeral private keys are never stored, so each connection has new keys and a later key leak doesn't decrypt old traffic (forward secrecy) | Core `Handshake.swift`, `PhoneLink.swift`, `StationLink.swift` | `SecureLinkTests` (`testFakeStationIsRefused`, `testSwappedEphemeralKeysAreRefused`, `testUnknownPhoneIsRefused`, `testPhoneClaimingAnotherGuardsKeyIsRefused`, `testGuardSignatureOverAnOldChallengeIsRefused`, `testEveryConnectionHasNewSessionKeys`); `HandshakeTests` (`testTranscriptCoversEveryByte`, `testConstructionsAreTheDocumentedOnes`) |
+| Encrypted channel: AES-256-GCM, nonce = 64-bit message number padded with zeros, transcript hash as additional authenticated data; every station message signed and timestamped | Messages read, changed, replayed, reordered or dropped on the network, or moved to another connection (tampering, information disclosure) | AES-GCM with a deterministic nonce (NIST SP 800-38D, section 8.2.1): each direction has its own key and counts from 0, so a nonce is never used twice with a key. Only the next message number is accepted, checked before decrypting. Station messages are also signed with the station's key (label, transcript, number, type, time, body) and carry the time (±120 s); a phone's scan counts as signed by the guard's scan signature | Core `SecureChannel.swift` | `SecureChannelTests` (`testNonceIsTheMessageNumber`, `testReplayedMessageIsRefused`, `testMissingOrReorderedMessageIsRefused`, `testModifiedMessageIsRefused`, `testMessageFromAnotherConnectionIsRefused`, `testReflectedMessageIsRefused`, `testSignatureCoversTheNumberAndTheConnection`, `testStationMessageTimeWindow`) |
+| Frames and limits: 4-byte big-endian length, 64 KiB at most, refused from the header; 16 connections; 10 s to finish a handshake; one scan at a time per phone | Denial of service (slide 14): huge frames, many idle connections, slow handshakes, a flood of scans | Cheap checks first: frame size from the header, then version, size and type, then time, and signatures last. Each scan must answer the challenge sent with the previous answer, so a phone has one scan in flight | Core `Frame.swift`, `StationLink.swift`, `PhoneLink.swift` | `FrameTests.testOversizedFrameIsRefusedFromItsHeader`; `SecureLinkTests` (`testBadHellosAreRefusedBeforeAnyWork`, `testHandshakeTimesOut`, `testConnectionLimit`, `testOneScanAtATime`) |
+| Scan reports signed by the guard's phone (ECDSA P-256, `QRR1-SCAN` label) | Modified scans (tampering), "I never did that round" (repudiation) | Same algorithm as the QR codes. The station checks the exact bytes received and never re-encodes the JSON; the label stops a signature being reused for something else | Core `ScanReport.swift`, `ScanVerifier.swift` (check 1) | `ScanVerifierTests` (`testReportChangedAfterSigningIsRejected`, `testScanSignedByAnotherPhoneIsRejected`, `testSignatureWithoutScanLabelIsRejected`, `testOversizedReportIsRejected`) |
+| Secure Enclave key (P-256) signing each handshake and each scan, unlocked by Face ID: access control "private key usage" + "biometry current set", "when unlocked, this device only" | Skipping Face ID (elevation of privilege); a copied or stolen key; "it wasn't me" (repudiation) | The private key is made in the chip and never leaves it: CryptoKit gives an encrypted blob (`dataRepresentation`), kept in the Keychain, that only this iPhone's Secure Enclave can use. The chip checks Face ID at each signature, not an `if` in the app; a new `LAContext` each time, so a Face ID is never reused. "Biometry current set": a face added later stops the key for good, and the guard pairs again. Same algorithm as before (ECDSA P-256), so the station doesn't change | Guard app `GuardKeys.swift`; the order around it in Core `GuardController.positionRead` | Core, with a software signer that can be "cancelled": `GuardControllerTests.testCancelledFaceIDSendsNothing`, `SecureLinkTests.testCancelledFaceIDSendsNothing`. The chip itself: on a real iPhone, `Guard-iOS/MANUAL-TESTS.md` B2 and B7 (manual) |
+| Nonce + timestamp + counter | Replay of a recorded scan | Timestamp: a recording only works for ±120 s. Nonce: the same scan can't be accepted twice in that window. Counter: old scans are refused for good, and gaps show scans that never arrived. One memory per phone. The phone saves its counter before a scan leaves, so a restart never reuses a number | Core `ReplayGuard.swift`, `ScanVerifier.swift` (check 3); phone side `GuardController.positionRead` | `ScanVerifierTests` (`testSameScanTwiceIsRejected`, `testCounterNotIncreasingIsRejected`, `testTenMinuteOldScanIsRejected`, `testScanDatedInTheFutureIsRejected`); `ReplayGuardTests.testOldNoncesAreForgotten`; `GuardControllerTests` (`testRestartKeepsTheCounter`, `testUnsavedCounterSendsNothing`) |
+| One-time challenge per scan (challenge-response, slide 18): the station sends each phone 16 random bytes, and the guard signs them inside the scan report | Replay of a recorded scan; a scan prepared in advance; a scan made while not connected to the station | The known challenge-response pattern of slide 18, using the guard's existing scan signature: no new crypto. One outstanding challenge per phone (a new one cancels the old one), valid 5 minutes, single use. It is used up as soon as a correctly signed scan presents it, even if a later check refuses the scan, but a scan with a bad signature can't use it up. A challenge is not a secret (useless without the guard's key), so a plain lookup is fine. Sent over the secure link: the first one when the phone connects, then one with every scan result | Core `ScanChallenges.swift`, `ScanVerifier.swift` (check 3), `StationLink.swift` | `ScanChallengesTests` (`testChallengeWorksOnlyOnce`, `testChallengeExpiresAfterFiveMinutes`, `testChallengeOfAnotherPhoneIsRefused`); `ScanVerifierTests` (`testChallengeCannotBeReused`, `testMadeUpChallengeIsRejected`, `testChallengeIsUsedUpEvenIfALaterCheckFails`, `testRefusalBeforeCheck3DoesNotUseUpTheChallenge`) |
+| Checkpoint serial (8 random bytes, hex) and optional zone (center, radius 5 to 5000 m) inside the station-signed QR payload, and a station-side checkpoint registry | An old printed or photographed code after a regeneration; a deleted checkpoint; a photo of the code scanned somewhere else (spoofing) | Serial and zone are covered by the station's ECDSA signature, so nobody can edit them. The station only accepts checkpoints in its registry with their current serial. Zone check: haversine distance ≤ radius + min(GPS accuracy, 50 m), with 1 mm of slack for rounding; no GPS position at a checkpoint with a zone → refused (fail secure); accuracy worse than 100 m → accepted with a warning. Names and zones are validated when created and when read from a QR code | Core `Checkpoint.swift`, `CheckpointRegistry.swift`, `GeoDistance.swift`, `ScanVerifier.swift` (checks 5 and 6) | `ScanVerifierZoneTests` (`testPhotoScannedFarAwayIsRejected`, `testZoneEdge`, `testAccuracyCountsForAtMost50Meters`, `testNoGPSAtAZonedCheckpointIsRejected`, `testOldCodeAfterRegenerationIsRejected`, `testDeletedCheckpointIsRejected`); `CheckpointCodeTests` (`testEditedZoneIsRejected`, `testEditedSerialIsRejected`) |
+| Stored evidence: the station keeps the exact signed bytes of every accepted scan and can check them again | "That scan never happened", "the station made it up" (repudiation) | No new crypto: the guard's ECDSA signature is checked again with the key registered at pairing, then the checkpoint code inside with the station's key. A guard's export holds both public keys, so anyone can check it without the station | Core `ScanEvidence.swift`, `StationLog.swift`, `StationController.swift` | `StationLogTests.testEvidenceChecksTheReportAndTheCheckpointCode`; `StationControllerTests` (`testAcceptedScanKeepsCheckableEvidence`, `testAcceptedScansAreSavedBeforeTheAnswer`) |
+| Station backup: one file, AES-256-GCM with a random 96-bit nonce for every save, the header (`QRR1-BACKUP` label and version) as additional authenticated data; 256-bit key from CryptoKit, in the data protection keychain | The saved log, paired phones and checkpoints read or changed on the Mac (tampering, information disclosure); deleting it to erase the log (repudiation) | CryptoKit's AES-GCM, no new construction. Random nonces (NIST SP 800-38D, section 8.2.2) because the same key encrypts every save, across launches, and a counter would have to be stored safely; with random nonces one key may encrypt up to 2^32 files (section 8.3), and the station saves at most about once a second. The header in the additional data means a file of another kind or version can't pass for this one. Order when reading: size, label, version, tag, then the contents' own checks. A file that can't be read is never overwritten | Core `BackupFile.swift`, `StationBackup.swift`; station app `StationModel.swift` | `StationBackupTests` (`testEveryChangedByteIsRefused`, `testWrongKeyIsRefused`, `testCutOrEmptyFileIsRefused`, `testTooLargeIsRefusedFirst`, `testContentsAreCheckedAfterDecryption`, `testUnreadableFileIsNeverOverwritten`); on the Mac, `Station-macOS/MANUAL-TESTS.md` A5 (manual) |
+| Station keys (P-256 signing key, AES-256 backup key) in the data protection keychain: `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronizable | Keys copied with the Mac's files or its backups, or synced to iCloud | "This device only" keeps them out of backups and off other Macs. New keys only on the very first launch (no keys and no backup file): otherwise the station stops and says why, rather than making keys silently, which would cut off every phone | Station app `KeychainStore.swift`, `StationModel.swift` | Manual, on the Mac: `Station-macOS/MANUAL-TESTS.md` A1 and A5 |
+| Key fingerprint: SHA-256 of the public key (X9.63), first 16 bytes in hex, in groups of 4 | Comparing two keys by eye: the station's on the phone, a phone's on the station | The usual form (like SSH and Signal). 128 bits are far beyond a search for another key with the same fingerprint. The short form (the first 4 hex digits) only names the Bonjour service; it is not a security check: the handshake checks the whole key | Core `KeyFingerprint.swift` | `StationLogTests.testFingerprint`; `StationControllerTests.testServiceNameAndFingerprint` |
+| A distinct label for every signature, MAC and key derivation | A signature or MAC made for one purpose accepted for another | Domain separation: `QRR1-CHECKPOINT`, `QRR1-SCAN`, `QRR1-HANDSHAKE-STATION`, `QRR1-HANDSHAKE-GUARD`, `QRR1-PAIRING-PROOF`, `QRR1-STATION-MESSAGE`, `QRR1-TRANSCRIPT`, and three HKDF labels. No signed or MACed label is the start of another | Core `CheckpointCode.swift`, `ScanReport.swift`, `Handshake.swift`, `PairingCode.swift`, `SecureChannel.swift`, `BackupFile.swift` | `HandshakeTests.testEveryLabelIsDifferent`; `CheckpointCodeTests.testSignatureWithoutDomainLabelIsRejected`; `ScanVerifierTests.testSignatureWithoutScanLabelIsRejected`; `SecureChannelTests.testStationMessageLabelIsItsOwn` |
+| Random values (nonces, challenges, serials, pairing secrets) only from CryptoKit's secure generator | Predictable values (slide 9: non-cryptographic randomness) | One small helper, so there is one place to review | Core `SecureRandom.swift` | `ScanChallengesTests.testChallengesAre16RandomBytes`; `CheckpointTests.testNewSerialsAreRandomAndWellFormed`; `PairingCodeTests.testSecretsAreRandom` |
+
+## Known constructions we followed (slide 16)
+
+The golden rule of slide 16 is never to invent our own cryptography. Every piece of QR Rounds is a
+CryptoKit primitive used in a published, well-known way:
+
+- **Signed ephemeral Diffie-Hellman** for every connection: the pattern of the TLS 1.3 handshake
+  (RFC 8446) and of SIGMA (Krawczyk, 2003). Each side signs the transcript hash; the keys come from an
+  ephemeral ECDH. The one difference (no separate "Finished" MAC) is explained in
+  [Secure link](#secure-link-phase-2).
+- **HKDF** (RFC 5869) for the session keys and the comparison code, **HMAC** (RFC 2104) for the pairing
+  proof, **ECDSA P-256** (FIPS 186) for every signature, **SHA-256** for the transcript and fingerprints.
+- **AES-GCM** (NIST SP 800-38D): a counter nonce on the link (section 8.2.1), a random nonce for the backup
+  file (section 8.2.2), and the rules on how many messages one key may encrypt (section 8.3).
+- **Challenge-response** (slide 18): the station's fresh challenge is signed by the guard's key, at every
+  connection and in every scan.
+- **Key pinning with out-of-band verification**: the station's key comes from its screen (the pairing QR
+  code), never from the network; a short code shown on both screens ties the request to the phone in
+  front of the supervisor (like Bluetooth's numeric comparison).
+- **Secure Enclave key with access control**: Apple's documented way to keep a P-256 key in the chip and
+  require biometrics for each use (`SecAccessControlCreateWithFlags`, CryptoKit `SecureEnclave.P256`).
+- **Domain separation**: a distinct label in front of everything that is signed, MACed or derived.
+- **Verify the exact bytes**: the station checks the signature over the bytes it received and never
+  re-encodes them before checking.
+
+## Defense in depth and Zero Trust (slide 15)
+
+Each layer stops an attack on its own; when one falls, the next one still holds.
+
+| Layer | What it stops | Where | If this layer falls |
 |---|---|---|---|
-| Mac-signed checkpoint QR codes (ECDSA P-256) | Fake QR codes (spoofing) | Built into CryptoKit, no extra dependency; the phone only needs the Mac's public key | Done |
-| Pairing QR code (`QRR1P.`: station public key, Bonjour name, 16-byte one-time secret, 5-minute expiry), HMAC-SHA256 proof of the secret, 6-digit comparison code on both screens, supervisor approval | A phone pairing without being in front of the station; a photographed pairing code; a fake Mac at the first pairing; a phone nobody approved (spoofing) | The phone learns the station's key from the screen it points at and pins it: the screen is the starting point of trust, so the code needs no signature. The secret proves the phone scanned that screen: HMAC-SHA256 (RFC 2104) keyed with the secret, over a label, the handshake transcript and the guard's key, so a proof only works for one connection and one key; checked in constant time by CryptoKit. One attempt per code, whatever the result, then a new code. The comparison code comes from the session keys (HKDF), so the supervisor can check that the request on screen is the phone in front of them. The guard's key is registered only when the supervisor presses Approve (within 2 minutes) | Done in Core (`PairingCode.swift`, `PairingOffers.swift`, `PairedGuards.swift`, `StationLink.swift`) |
-| Handshake for every connection: signed ephemeral ECDH P-256 over the transcript, the pattern of the TLS 1.3 handshake and of SIGMA; key schedule HKDF-SHA256 | A fake Mac; a man-in-the-middle swapping keys; an unknown phone; a phone replaying an old handshake signature (spoofing); recorded traffic decrypted later if a long-term key leaks | Known construction, no new crypto. The station signs the hash of the whole conversation so far (transcript: both ephemeral keys, both random values, both times, its own long-term key) with its long-term key; the phone checks it with the pinned key. The guard signs the same transcript, which holds the station's fresh 16-byte challenge: challenge-response (slide 18). Session keys: HKDF-SHA256 (RFC 5869), salt = transcript hash, one AES-256 key per direction, distinct labels. Ephemeral private keys are never stored, so each connection has new keys and a later key leak doesn't decrypt old traffic (forward secrecy) | Done in Core (`Handshake.swift`, `PhoneLink.swift`, `StationLink.swift`) |
-| Encrypted channel: AES-256-GCM, nonce = 64-bit message number padded with zeros, transcript hash as additional authenticated data; every station message signed and timestamped | Messages read, changed, replayed, reordered or dropped on the network, or moved to another connection (tampering, information disclosure) | AES-GCM with a deterministic nonce (NIST SP 800-38D, section 8.2.1): each direction has its own key and counts from 0, so a nonce is never used twice with a key. Only the next message number is accepted, checked before decrypting. Station messages are also signed with the station's key (label, transcript, number, type, time, body) and carry the time (±120 s); a phone's scan counts as signed by the guard's scan signature | Done in Core (`SecureChannel.swift`) |
-| Frames and limits: 4-byte big-endian length, 64 KiB at most, refused from the header; 16 connections; 10 s to finish a handshake; one scan at a time per phone | Denial of service (slide 14): huge frames, many idle connections, slow handshakes, a flood of scans | Cheap checks first: frame size from the header, then version, size and type, then time, and signatures last. Each scan must answer the challenge sent with the previous answer, so a phone has one scan in flight | Done in Core (`Frame.swift`, `StationLink.swift`, `PhoneLink.swift`) |
-| Scan reports signed by the guard's phone (ECDSA P-256, `QRR1-SCAN` label) | Modified scans (tampering), "I never did that round" (repudiation) | Same algorithm as the QR codes. The station checks the exact bytes received and never re-encodes the JSON; the label stops a signature being reused for something else | Done in Core (`ScanReport.swift`, `ScanVerifier.swift`), with a software key for tests |
-| Secure Enclave key (P-256) signing each handshake and each scan, unlocked by Face ID: access control "private key usage" + "biometry current set", "when unlocked, this device only" | Skipping Face ID (elevation of privilege); a copied or stolen key; "it wasn't me" (repudiation) | The private key is made in the chip and never leaves it: CryptoKit gives an encrypted blob (`dataRepresentation`), kept in the Keychain, that only this iPhone's Secure Enclave can use. The chip checks Face ID at each signature, not an `if` in the app; a new `LAContext` each time, so a Face ID is never reused. "Biometry current set": a face added later stops the key for good, and the guard pairs again. Same algorithm as before (ECDSA P-256), so the station doesn't change | Written (`Guard-iOS/AppSources/GuardKeys.swift`), never built. In Core, tested with a software signer that can be "cancelled" (`GuardControllerTests`) |
-| Nonce + timestamp + counter | Replay of a recorded scan | Timestamp: a recording only works for ±120 s. Nonce: the same scan can't be accepted twice in that window. Counter: old scans are refused for good, and gaps show scans that never arrived. One memory per phone | Done (`ReplayGuard.swift`) |
-| One-time challenge per scan (challenge-response, slide 18): the station sends each phone 16 random bytes, and the guard signs them inside the scan report | Replay of a recorded scan; a scan prepared in advance; a scan made while not connected to the station | The known challenge-response pattern of slide 18, using the guard's existing scan signature: no new crypto. One outstanding challenge per phone (a new one cancels the old one), valid 5 minutes, single use. It is used up as soon as a correctly signed scan presents it, even if a later check refuses the scan, but a scan with a bad signature can't use it up. A challenge is not a secret (useless without the guard's key), so a plain lookup is fine | Done in Core (`ScanChallenges.swift`, `ScanVerifier.swift` check 3). Sent over the secure link: the first one when the phone connects, then one with every scan result (`StationLink.swift`) |
-| Checkpoint serial (8 random bytes, hex) and optional zone (center, radius 5 to 5000 m) inside the station-signed QR payload, and a station-side checkpoint registry | An old printed or photographed code after a regeneration; a deleted checkpoint; a photo of the code scanned somewhere else (spoofing) | Serial and zone are covered by the station's ECDSA signature, so nobody can edit them. The station only accepts checkpoints in its registry with their current serial. Zone check: haversine distance ≤ radius + min(GPS accuracy, 50 m), with 1 mm of slack for rounding; no GPS position at a checkpoint with a zone → refused (fail secure); accuracy worse than 100 m → accepted with a warning. Names and zones are validated when created and when read from a QR code | Done in Core (`Checkpoint.swift`, `CheckpointRegistry.swift`, `GeoDistance.swift`, `ScanVerifier.swift` checks 5 and 6) |
-| Station backup: one file, AES-256-GCM with a random 96-bit nonce for every save, the header (`QRR1-BACKUP` label and version) as additional authenticated data; 256-bit key from CryptoKit, in the data protection keychain | The saved log, paired phones and checkpoints read or changed on the Mac (tampering, information disclosure); deleting it to erase the log (repudiation) | CryptoKit's AES-GCM, no new construction. Random nonces (NIST SP 800-38D, section 8.2.2) because the same key encrypts every save, across launches, and a counter would have to be stored safely; with random nonces one key may encrypt up to 2^32 files (section 8.3), and the station saves at most about once a second. The header in the additional data means a file of another kind or version can't pass for this one. Order when reading: size, label, version, tag, then the contents' own checks. A file that can't be read is never overwritten | Done in Core (`BackupFile.swift`, `StationBackup.swift`), tested; the Keychain part is in the app (never built yet) |
-| Station keys (P-256 signing key, AES-256 backup key) in the data protection keychain: `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronizable | Keys copied with the Mac's files or its backups, or synced to iCloud | "This device only" keeps them out of backups and off other Macs. New keys only on the very first launch (no keys and no backup file): otherwise the station stops and says why, rather than making keys silently, which would cut off every phone | Written (`Station-macOS/AppSources/KeychainStore.swift`), never built |
-| Key fingerprint: SHA-256 of the public key (X9.63), first 16 bytes in hex, in groups of 4 | Comparing two keys by eye: the station's on the phone, a phone's on the station | The usual form (like SSH and Signal). 128 bits are far beyond a search for another key with the same fingerprint. The short form (the first 4 hex digits) only names the Bonjour service; it is not a security check: the handshake checks the whole key | Done in Core (`KeyFingerprint.swift`) |
-| Random values (nonces, challenges, serials) only from CryptoKit's secure generator | Predictable values (slide 9: non-cryptographic randomness) | One small helper, so there is one place to review | Done (`SecureRandom.swift`) |
+| The checkpoint QR code | A fake or edited code: the phone checks the station's signature before GPS and Face ID, and the station checks it again | `CheckpointCode`, `GuardController.scan`, `ScanVerifier` check 4 | A patched phone that skips its own check still meets the station's check 4 |
+| The position | A photo of a code scanned somewhere else: the zone check | `ScanVerifier` check 6, `GeoDistance` | Faked GPS (jailbroken phone): the challenge still forces the phone to be connected to the station at that moment, and the log keeps the signed position for later checks |
+| The guard's key in the Secure Enclave, with Face ID | Someone else using the phone; a copied key; skipping Face ID in the app | `GuardKeys.swift` | Without Face ID, nothing is signed: the station refuses unsigned or wrongly signed scans (check 1) |
+| The secure link | A fake Mac, a man-in-the-middle, someone reading or changing messages on the Wi-Fi | `Handshake`, `SecureChannel`, `PhoneLink`, `StationLink` | Each scan is also signed by the guard's key and holds a one-time challenge: a scan can't be changed or replayed even inside a broken channel |
+| The station's checks on every scan | Anything the phone sends that is wrong: signature, format, replay, challenge, checkpoint, serial, zone | `ScanVerifier` (six checks, in order) | The evidence of every accepted scan is kept and can be checked again later by anyone |
+| Storage | The saved log, phones and checkpoints read or changed on the Mac; secrets on the phone copied elsewhere | `BackupFile` (AES-GCM), Keychain "this device only" on both devices | An unreadable backup stops the station; it is never overwritten or silently replaced |
+| Supervision | What gets through: the station logs every refusal with its reason and raises an alert | `StationLog`, `StationAlert`, `Notifier` | Log and notifications are rate-limited, so a flood can't hide the rest |
+
+The three rules of slide 15, and where they show:
+
+- **Always verify every message, even on a home network.** The Wi-Fi is never trusted: every connection
+  runs the full handshake, every message is numbered and authenticated, every station message is signed,
+  and every scan goes through the six checks, even from a paired phone on a connection that was fine a
+  second ago.
+- **Least privilege.** The phone asks for the camera at the first scan, for location only "While Using the
+  App" and only after the consent screen, and has no background mode
+  ([Permissions and data](#permissions-and-data-least-privilege)). The station asks only for local network
+  access and notifications. A guard's key can sign scans and handshakes, nothing else; the phone holds no key that
+  could sign a checkpoint code.
+- **Fail secure.** On any error the connection closes and the phone starts again with a new handshake; a
+  suspicious session is never repaired. A refused or cancelled Face ID sends nothing. A scan that can't
+  be saved gets no "accepted". A backup that can't be read stops the station.
+
+## Data protection (slide 19)
+
+| Slide 19 item | Guard's iPhone | Station (Mac) |
+|---|---|---|
+| Files with "Complete" protection | The app writes no files at all: everything it keeps is in the Keychain (below) | One file, the backup. It is encrypted by the app itself (AES-256-GCM, key in the Keychain) and written atomically; it is not written with a file protection class |
+| Keychain "ThisDeviceOnly", access conditioned on Face ID | The guard's key: Secure Enclave, "when unlocked, this device only", Face ID for every use ("biometry current set"). The pairing, the counter and the consent: "when unlocked, this device only", not synchronized; they hold no secret, so they need no Face ID | Both keys: "when unlocked, this device only", not synchronized. No biometric condition: the station must keep running and saving while the supervisor is away from the keyboard |
+| Clipboard local to the device, with automatic expiry | Nothing can be copied: the app offers no copy, so nothing reaches the clipboard | The supervisor can select and copy some text: log lines and alerts (guard and checkpoint names, refusal reasons: at most a distance, never coordinates), key fingerprints and error messages. macOS has no expiry for its clipboard: see Known limits of the station app |
+| Screen hidden in the app switcher | The app shows a cover as soon as it leaves the screen (`RootView.swift`) | Not done: the Command-Tab switcher shows only icons, but Mission Control shows the windows as they are. The station is meant to stay open on the supervisor's desk |
+| No secret or personal data in logs | No `print`. `os.Logger` with every value marked private. Notifications: none | No `print`. `os.Logger` with every value marked private. Notifications use generic text; the details are only in the app. The round log names the guard and the checkpoint, never the position |
+
+GDPR (slide 6): the data inventory, the consent screen's text, the retention period (60 days) and the
+iOS permission texts are in [privacy-gdpr.md](privacy-gdpr.md).
 
 ## Station checks, in order
 
@@ -82,27 +237,8 @@ an ephemeral ECDH, through HKDF with the transcript as salt. One difference: the
 "Finished" MAC. The phone's first encrypted message (its identity) only opens with the right keys and the
 right transcript (AES-GCM, transcript as additional data), which confirms the keys.
 
-```mermaid
-sequenceDiagram
-    participant P as Guard's iPhone
-    participant S as Station (Mac)
-    Note over P,S: First pairing only: the phone scans the pairing QR code on the station's screen<br/>(station key, Bonjour name, 16-byte secret, expiry)
-    P->>S: Hello: version, ephemeral key, 16 random bytes, time
-    Note over S: Checks: size, version, type, time ±120 s, key
-    S->>P: StationHello: ephemeral key, 16-byte challenge, time,<br/>signature over the transcript hash
-    Note over P: Checks the signature with the pinned station key.<br/>Derives the keys (HKDF), drops its ephemeral key.<br/>Face ID: signs the transcript with the guard key.
-    P->>S: Encrypted: name, guard key, guard's signature,<br/>pairing proof (first pairing only)
-    alt First pairing
-        Note over P,S: Both screens show the same 6-digit code
-        Note over S: Supervisor compares, then Approve (within 2 min)
-        S->>P: Encrypted and signed: pairing approved
-    end
-    S->>P: Encrypted and signed: scan challenge (16 bytes)
-    loop Every scan, one at a time
-        P->>S: Encrypted: signed scan, answering the challenge
-        S->>P: Encrypted and signed: result + next challenge
-    end
-```
+The messages are drawn in [Pairing](#pairing-once-per-phone) and
+[Connection handshake](#connection-handshake-every-connection) at the top.
 
 ### Messages
 
@@ -157,7 +293,8 @@ Cheap checks come before expensive ones (signatures), so a stranger can't make e
   pairing QR code on it) can make a phone pin their key. Out of scope: physical access to the station.
 - **Anyone on the network can use up a pairing code** (one attempt with a wrong proof), so the supervisor
   has to show a new one. It can't pair anything, and the station shows "pairing code used". Anyone can also
-  keep the 16 connection slots busy, 10 seconds at a time. The apps can add a per-address limit (phase 3).
+  keep the 16 connection slots busy, 10 seconds at a time. No per-address limit was added: a phone on
+  peer-to-peer Wi-Fi uses a link-local address, and an attacker can use many addresses (J1, Denial of service).
 - **The comparison code alone** (6 digits) would not stop a man-in-the-middle that tries many keys. It
   doesn't have to: the station's signature over the transcript already stops any man-in-the-middle. The code
   ties the request on the station's screen to the phone in front of the supervisor.
@@ -171,8 +308,9 @@ Cheap checks come before expensive ones (signatures), so a stranger can't make e
 
 ## Station app (phase 3)
 
-> The Mac app's code has never been built: it was written without a Mac. `Station-macOS/SETUP.md`
-> creates the Xcode project. Everything in this section that is in Core is unit-tested.
+> Built in Xcode on macOS (`Station-macOS/QRRoundsStation`), and run with the guard app in the iPhone
+> Simulator: pairing, an accepted scan and a completed round. `Station-macOS/MANUAL-TESTS.md` lists the
+> tests to run. Everything in this section that is in Core is unit-tested.
 
 ### Components
 
@@ -232,8 +370,10 @@ under another name. With missing keys, new keys are made, and every phone must p
 
 ### Known limits
 
-- **Never built.** The Mac app has not been compiled or run; `Station-macOS/SETUP.md` has a first-build
-  checklist, and `Station-macOS/MANUAL-TESTS.md` the tests to run.
+- **Copied text has no expiry.** The supervisor can copy log lines, alerts and fingerprints (names,
+  never coordinates); macOS keeps its clipboard until the next copy, and Universal Clipboard can pass it
+  to the supervisor's other Apple devices. Slide 19 asks for a local clipboard that expires; that exists
+  on iOS, and the guard app offers no copy at all.
 - **Each save rewrites the whole file.** Fine for one site and 60 days of entries. A paired phone that
   sends a flood of accepted scans makes the station save once per scan; the supervisor can revoke it.
 - **Up to one second of other events** (connections, refused scans) can be lost if the Mac crashes. Accepted
@@ -245,9 +385,10 @@ under another name. With missing keys, new keys are made, and every phone must p
 
 ## Guard app (phase 4)
 
-> The iPhone app's code has never been built: it was written without a Mac. `Guard-iOS/SETUP.md`
-> creates the Xcode project, and `Guard-iOS/MANUAL-TESTS.md` lists the tests to run on an iPhone.
-> Everything in this section that is in Core is unit-tested (`GuardControllerTests`).
+> Built in Xcode (`Guard-iOS/QRRoundsGuard`) and run in the iPhone Simulator with the station: pairing
+> and an accepted scan. The Secure Enclave, Face ID, the camera and GPS zones need a real iPhone:
+> `Guard-iOS/MANUAL-TESTS.md`, part B. Everything in this section that is in Core is unit-tested
+> (`GuardControllerTests`).
 
 ### Components
 
@@ -337,7 +478,6 @@ Why this order:
 
 ### Known limits
 
-- **Never built.** The app has not been compiled or run; `Guard-iOS/SETUP.md` has a first-build checklist.
 - **The guard's name is typed on the phone** at pairing, and kept in the phone's Keychain with the pairing.
   The supervisor sees it before approving. docs/privacy-gdpr.md (section 2) says it is typed on the
   station and kept only there: the doc or the app has to change (team decision).
