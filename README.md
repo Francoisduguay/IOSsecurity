@@ -19,7 +19,8 @@ The Mac verifies everything and shows a live round log.
 | Folder / file | Contents |
 |---|---|
 | `Core/` | Swift package with the security code shared by both apps, plus its unit tests |
-| `docs/` | Milestone documents (J1 scope and STRIDE, J2 architecture) |
+| `docs/` | The security dossier: [J1 scope and STRIDE](docs/J1-scope-and-stride.md), [J2 architecture and crypto choices](docs/J2-architecture.md), [requirements and where they are met](docs/requirements.md); the [demo runbook](docs/demo-runbook.md); [personal data and GDPR](docs/privacy-gdpr.md) |
+| `docs/audit/` | The cross-audit (J4): plan, checklist and report template |
 | `docs/prompts/` | Long prompts given to AI tools, kept word for word |
 | `PROMPT_LOG.md` | Every AI prompt we used, and who reviewed the result |
 | `Station-macOS/` | The Mac app (station): included Xcode project, sources, setup and manual tests. Built and run on macOS: see [`Station-macOS/README.md`](Station-macOS/README.md) |
@@ -35,15 +36,21 @@ The Mac verifies everything and shows a live round log.
   - [x] Phase 2: secure link in Core (pairing QR code, signed ephemeral ECDH handshake, encrypted channel, phone and station state machines), with unit tests
   - [ ] Phase 3: Mac app (station). Built and launched on macOS; pairing, an accepted scan and a completed round were observed with the iPhone Simulator. The complete [manual test suite](Station-macOS/MANUAL-TESTS.md) remains to be signed off.
   - [ ] Phase 4: iPhone app (guard). Built and tested in the Simulator with the Mac station. Camera, Face ID, Secure Enclave and the [physical-device manual tests](Guard-iOS/MANUAL-TESTS.md) remain to be verified.
-  - [ ] Phase 5: security dossier and demo
+  - [x] Phase 5: security dossier ([J1](docs/J1-scope-and-stride.md), [J2](docs/J2-architecture.md), [requirements](docs/requirements.md)) and [demo runbook](docs/demo-runbook.md)
   - [ ] Phase 6 (if time allows): attack lab
-- [ ] J1: scope and STRIDE table
-- [ ] J2: architecture diagram and crypto choices
+- [x] J1: scope and STRIDE table
+- [x] J2: architecture diagram and crypto choices
 - [ ] J3: MVP running on the iPhone
 - [ ] J4: cross-audit (OWASP MASVS)
 - [ ] J5: defense
 
-## Running both apps in Xcode
+## Build and run
+
+You need a Mac with macOS 14 or later and Xcode, and for the real tests an iPhone with Face ID on iOS 16
+or later. A free Apple account is enough. The step-by-step guides, with a checklist and troubleshooting:
+[`Station-macOS/SETUP.md`](Station-macOS/SETUP.md) and [`Guard-iOS/SETUP.md`](Guard-iOS/SETUP.md).
+
+### Both apps in Xcode
 
 The Xcode projects, shared schemes and app sources are included in Git. Each developer must
 select their own signing Team in Signing & Capabilities (see the app setup guides).
@@ -60,6 +67,18 @@ Select scheme `QRRoundsStation` with destination `My Mac` to run the station, th
 Keep both apps running to test pairing and scans. Simulator builds use the Debug-only software key;
 Face ID and Secure Enclave behavior must be checked on a physical iPhone.
 
+### The guard app on a real iPhone
+
+1. Set up Face ID on the iPhone first: the app makes its Face ID key at its first launch.
+2. In Xcode, select the `QRRoundsGuard` target › Signing & Capabilities, and choose your own Team.
+3. Connect the iPhone, choose it as the run destination, and press ⌘R.
+4. The first time: turn on Developer Mode (Settings › Privacy & Security), then trust the developer
+   (Settings › General › VPN & Device Management).
+5. With a free Apple account the app stops opening after 7 days: press ⌘R again. Its key and pairing stay.
+
+Then pair it with the station (the station's **Pair a phone** screen) and follow part B of
+[`Guard-iOS/MANUAL-TESTS.md`](Guard-iOS/MANUAL-TESTS.md).
+
 ## Running the tests (on a Mac with Xcode)
 
 ```sh
@@ -67,7 +86,10 @@ cd Core
 swift test
 ```
 
-Expected result: `Executed 257 tests, with 0 failures`.
+Expected result: `Executed 257 tests, with 0 failures`. To run some of them, for example the attack tests
+on the secure link: `swift test --filter SecureLinkTests`. The apps' own tests are manual:
+[`Station-macOS/MANUAL-TESTS.md`](Station-macOS/MANUAL-TESTS.md) and
+[`Guard-iOS/MANUAL-TESTS.md`](Guard-iOS/MANUAL-TESTS.md).
 
 ## Team rules
 
