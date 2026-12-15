@@ -50,8 +50,12 @@ BACKUP="$HOME/Library/Containers/<bundle ID>/Data/Library/Application Support/QR
 
 ### A4. Pairing screen
 1. Open **Pair a phone**: a QR code and a countdown (5 minutes at most).
-2. Go to another screen, then come back: the QR code is different (the old one was retired when you left).
-3. Leave the screen open for 5 minutes: the code changes by itself.
+2. Stay on the screen for a minute without scanning: the QR code stays the same; only the countdown moves.
+   (In a Debug build, the code's text under it stays the same too.)
+3. Go to another screen, then come back: the QR code is different (the old one was retired when you left).
+4. Leave the screen open for 5 minutes: the code changes by itself.
+5. Pair a phone with it: as soon as the phone has connected with the code, the station shows a new one
+   (one code, one try).
 
 ### A5. Backup: encrypted, never overwritten
 1. Quit the app. `head -c 13 "$BACKUP" | xxd` shows `QRR1-BACKUP` then `00 01`.

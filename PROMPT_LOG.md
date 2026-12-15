@@ -375,3 +375,22 @@ Never paste secrets (keys, passwords, tokens) into an AI tool.
   documents was checked to exist; every label and sentence quoted in the demo runbook was found in the
   apps' code; every link and section anchor resolves.
 - Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer
+
+## 2026-12-15: station pairing code replaced while on screen
+
+- Who: Yahya Hijazi
+- Tool: Claude Code
+- Asked: keep the station's pairing QR code the same while it is on screen (it changed several times
+  within its 5 minutes).
+- Found: Core keeps the same code until it is used or its 5 minutes are over (checked with a throwaway
+  test: 299 one-second ticks, same code; a new one after expiry). In the Mac app, the pairing screen
+  retired its code in `onDisappear`, which SwiftUI may also call when it redraws the window.
+- Changed: the code is now retired when the supervisor picks another screen in the sidebar, or closes
+  the window (`ContentView.swift`); the pairing screen only asks for the code, which returns the same one
+  while it works (`PairingView.swift`). New steps in `Station-macOS/MANUAL-TESTS.md` A4: the code stays the
+  same while nobody uses it, and changes after a phone has connected with it (one code, one try).
+- Tests: Core, 257 tests, 0 failures (Linux). The two views pass a syntax check only: build the station
+  in Xcode and run A4 on a Mac.
+- Our comments (what we checked, changed or rejected): a code that changes right after a phone connects
+  with it is on purpose (one code, one try) and was kept.
+- Reviewed by: Jesy Crouvisier, Francois Duguay, Maria Khvatova, Sunny Soyer

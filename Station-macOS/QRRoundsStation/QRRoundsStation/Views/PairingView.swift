@@ -4,8 +4,10 @@ import QRRoundsCore
 /// Pairing a guard's phone: the pairing QR code while this screen is open, then the comparison code
 /// with Approve and Reject.
 ///
-/// Opening the screen makes a code (it works once, for 5 minutes at most, and a new one replaces it
-/// after each attempt). Leaving the screen retires it at once, so a photo of it is useless later.
+/// Opening the screen shows a code (it works once, for 5 minutes at most, and a new one replaces it
+/// after each attempt). Choosing another screen in the sidebar retires it at once, so a photo of it is
+/// useless later: `StationSplitView` does that, not `onDisappear`, which SwiftUI may also call when it
+/// redraws the window, and which would then replace the code while the supervisor is still looking at it.
 struct PairingView: View {
     @EnvironmentObject private var model: StationModel
     let station: StationController
@@ -50,10 +52,8 @@ struct PairingView: View {
         }
         .navigationTitle("Pair a phone")
         .onAppear {
+            // Harmless if called again: while the code works, the station returns the same one.
             model.openPairing()
-        }
-        .onDisappear {
-            model.closePairing()
         }
     }
 }

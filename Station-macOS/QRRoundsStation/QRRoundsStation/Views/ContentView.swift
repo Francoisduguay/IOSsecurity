@@ -72,6 +72,17 @@ struct StationSplitView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .onChange(of: section) { oldSection, newSection in
+            // Leaving "Pair a phone" retires its code at once. Done here, when the supervisor picks
+            // another screen, and not in the pairing screen's onDisappear (see PairingView).
+            if oldSection == .pairing, newSection != .pairing {
+                model.closePairing()
+            }
+        }
+        .onDisappear {
+            // The window was closed: no code stays valid with nobody looking at it.
+            model.closePairing()
+        }
     }
 
     /// Each screen gets the station's current state; it calls the model for every action.
